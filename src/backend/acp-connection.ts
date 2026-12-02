@@ -20,6 +20,7 @@ import {
 import { endProcessGroupOnExit, PROVIDER_PROCESS_GROUP } from "./provider-process-group";
 import { registerProviderProcess } from "./provider-processes";
 import { type ProviderTempOptions, spawnWithProviderTemp } from "./provider-temp";
+import { allowedSpawnEnvironment } from "./spawn-environment";
 import { createDiagnosticStream } from "./stderr-diagnostics";
 import { endProcessTree } from "./windows-process-tree";
 
@@ -84,7 +85,7 @@ export class AcpConnection {
       privateTemp && { ...privateTemp, provider: this.options.label() },
       (tempEnv): StreamedProcess => {
         const env = {
-          ...process.env,
+          ...allowedSpawnEnvironment(process.env),
           ...cliPathEnvironment(this.options.cli),
           ...this.options.env,
           ...this.options.extraEnv?.(),
@@ -218,7 +219,7 @@ export class AcpConnection {
           timeout: timeoutMs,
           maxBuffer: 64 * 1024,
           env: {
-            ...process.env,
+            ...allowedSpawnEnvironment(process.env),
             ...cliPathEnvironment(this.options.cli),
             ...this.options.env,
             ...this.options.extraEnv?.(),
