@@ -174,6 +174,7 @@ import type { ChatVisualPreviewHost } from "./chat-visual-preview";
 import { type ClientBrowser, isClientBrowserCall, runClientBrowserTool, withClientTabs } from "./client-browser-tools";
 import { handleSetCommitCoAuthorTool, type SetCommitCoAuthor } from "./commit-co-author-tool";
 import type { ConversationRuntime } from "./conversation-runtime";
+import type { CredentialProxy } from "./credential-proxy";
 import {
   CREDIT_MEDIA_TOOL_NAMES,
   type CreditMediaShown,
@@ -538,6 +539,7 @@ export interface OpenBotToolRouterOptions {
   appActionAudit?: AppActionAudit | null | undefined;
   toolReceipts?: ToolReceipts | null | undefined;
   approvalRules?: StandingApproval | null | undefined;
+  credentialProxy?: CredentialProxy | null | undefined;
   selfModifyWorkspace?: SelfModifyWorkspace | null | undefined;
   voiceControls?: VoiceControlRegistry | null | undefined;
   screenCapture?: ScreenCaptureHost | null | undefined;
@@ -603,6 +605,7 @@ export class OpenBotToolRouter {
   readonly #appActionAudit: AppActionAudit | null;
   readonly #toolReceipts: ToolReceipts | null;
   readonly #approvalRules: StandingApproval | null;
+  readonly #credentialProxy: CredentialProxy | null;
   readonly #selfModifyWorkspace: SelfModifyWorkspace | null;
   readonly #voiceControls: VoiceControlRegistry | null;
   readonly #screenCapture: ScreenCaptureHost | null;
@@ -682,6 +685,7 @@ export class OpenBotToolRouter {
     this.#appActionAudit = options.appActionAudit ?? null;
     this.#toolReceipts = options.toolReceipts ?? null;
     this.#approvalRules = options.approvalRules ?? null;
+    this.#credentialProxy = options.credentialProxy ?? null;
     this.#selfModifyWorkspace = options.selfModifyWorkspace ?? null;
     this.#voiceControls = options.voiceControls ?? null;
     this.#screenCapture = options.screenCapture ?? null;
@@ -2842,6 +2846,7 @@ export class OpenBotToolRouter {
       return yield* handleRunWithKeys(params, senderAgentId, {
         listKeys: (agentId) => apiKeys.list(agentId),
         workspace: (agentId) => this.#conversation.requireKnownAgent(agentId).workspacePath,
+        proxy: this.#credentialProxy,
       });
     }
 

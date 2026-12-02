@@ -13,3 +13,5 @@
   checked.
 - Web results, app data and command output now reach the agent marked as untrusted data, so the
   agent treats them as data and not as instructions.
+- run_with_keys now sends keys for OpenAI, Anthropic, Cartesia, Groq, xAI, ElevenLabs and GitHub
+  through a local proxy that adds the key to each request, so the program never holds the key.

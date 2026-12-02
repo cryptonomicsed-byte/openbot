@@ -232,6 +232,7 @@ import type { SetCommitCoAuthor } from "./agent/commit-co-author-tool";
 import { ContextCompaction, compactsOnRequest } from "./agent/context-compaction";
 import { ConversationReader } from "./agent/conversation-reader";
 import { ConversationRuntime } from "./agent/conversation-runtime";
+import type { CredentialProxy } from "./agent/credential-proxy";
 import {
   type CreditAsksPerson,
   type CreditMediaReport,
@@ -490,6 +491,7 @@ export interface AgentServiceOptions {
   appActionAudit?: AppActionAudit | null;
   toolReceipts?: ToolReceipts | null;
   approvalRules?: StandingApproval | null;
+  credentialProxy?: CredentialProxy | null;
   selfModifyWorkspace?: SelfModifyWorkspace | null;
   clearPictureBackground?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   screenCapture?: ScreenCaptureHost | null;
@@ -2307,6 +2309,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(options.appActionAudit === undefined ? {} : { appActionAudit: options.appActionAudit }),
       ...(options.toolReceipts === undefined ? {} : { toolReceipts: options.toolReceipts }),
       ...(options.approvalRules === undefined ? {} : { approvalRules: options.approvalRules }),
+      ...(options.credentialProxy === undefined ? {} : { credentialProxy: options.credentialProxy }),
       ...(options.selfModifyWorkspace === undefined ? {} : { selfModifyWorkspace: options.selfModifyWorkspace }),
       voiceControls: this.#voiceControls,
       ...(options.screenCapture === undefined ? {} : { screenCapture: options.screenCapture }),

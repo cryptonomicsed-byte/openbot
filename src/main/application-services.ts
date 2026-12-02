@@ -79,6 +79,7 @@ import { toAgentRemovalFailed } from "../backend/agent/agent-removal";
 import { APP_ACTION_AUDIT_FILE, JsonlAppActionAudit } from "../backend/agent/app-actions";
 import { APPROVAL_RULES_FILE, ApprovalRulesFile } from "../backend/agent/approval-rules";
 import { pasteCodeLoginSupported } from "../backend/agent/cli-code-login";
+import { CredentialProxy } from "../backend/agent/credential-proxy";
 import { toHostedSiteOperationFailed } from "../backend/agent/hosted-site-coordinator";
 import { toMcpGatewayFailed } from "../backend/agent/mcp-gateway";
 import { ProviderAccountStore } from "../backend/agent/provider-account-store";
@@ -2272,6 +2273,7 @@ export async function createApplicationServices({
     appActionAudit: new JsonlAppActionAudit(join(app.getPath("userData"), APP_ACTION_AUDIT_FILE)),
     toolReceipts: new ToolReceipts(new JsonlToolReceiptLog(app.getPath("userData"))),
     approvalRules: new ApprovalRulesFile(join(app.getPath("userData"), APPROVAL_RULES_FILE)).standing,
+    credentialProxy: new CredentialProxy(),
     selfModifyWorkspace,
     clearPictureBackground: (bytes) => {
       const picture = nativeImage.createFromBuffer(Buffer.from(bytes));
