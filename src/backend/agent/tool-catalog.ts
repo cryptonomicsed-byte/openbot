@@ -11,7 +11,7 @@ import { advertisedJsonSchema } from "./advertised-json-schema";
 import { nullStructuredItemPaths, withSchemaTypes } from "./schema-typed-arguments";
 import { toolGuidance } from "./tool-guidance";
 
-export const BUILTIN_TOOL_CATALOG = [OPENBOT_DYNAMIC_TOOLS, ...BROWSER_DYNAMIC_TOOLS].flatMap((namespace) =>
+const FULL_TOOL_CATALOG = [OPENBOT_DYNAMIC_TOOLS, ...BROWSER_DYNAMIC_TOOLS].flatMap((namespace) =>
   namespace.tools.map((tool) => ({
     namespace: namespace.name,
     tool: tool.name,
@@ -20,6 +20,28 @@ export const BUILTIN_TOOL_CATALOG = [OPENBOT_DYNAMIC_TOOLS, ...BROWSER_DYNAMIC_T
     inputSchema: tool.inputSchema,
   })),
 );
+
+/**
+ * Tools that load on demand: their schemas and guidance are not in the default catalog, the MCP tool
+ * lists or the catalog names. tool_search and tool_describe load them when a turn needs them, and
+ * tool_call runs them with the same permissions and approvals.
+ */
+export const ON_DEMAND_TOOL_NAMES: ReadonlySet<string> = new Set(
+  ["app_action_search", "app_action_call", "workspace_shell", "workspace_git", "voice_set", "run_with_keys"].map(
+    (tool) => `${OPENBOT_DYNAMIC_TOOLS.name}.${tool}`,
+  ),
+);
+
+/** The default catalog: core tools only. */
+export const BUILTIN_TOOL_CATALOG = FULL_TOOL_CATALOG.filter((entry) => !ON_DEMAND_TOOL_NAMES.has(entry.name));
+
+export const ON_DEMAND_TOOL_CATALOG = FULL_TOOL_CATALOG.filter((entry) => ON_DEMAND_TOOL_NAMES.has(entry.name));
+
+/** Everything tool_search, tool_describe and tool_call can reach: the default catalog plus on-demand tools. */
+export const SEARCHABLE_TOOL_CATALOG: typeof BUILTIN_TOOL_CATALOG = [
+  ...BUILTIN_TOOL_CATALOG,
+  ...ON_DEMAND_TOOL_CATALOG,
+];
 
 const DIRECT_NAMES = new Set([
   "ask_user",
@@ -71,12 +93,19 @@ const OWN_WEB_SEARCH_PROVIDERS: ReadonlySet<AgentProviderId> = new Set([
   "copilot",
   "mistral",
 ]);
-const OWN_WEB_SEARCH_CATALOG = BUILTIN_TOOL_CATALOG.filter(
-  (tool) => tool.name !== `${OPENBOT_DYNAMIC_TOOLS.name}.web_search`,
-);
+const withoutWebSearch = (catalog: typeof BUILTIN_TOOL_CATALOG) =>
+  catalog.filter((tool) => tool.name !== `${OPENBOT_DYNAMIC_TOOLS.name}.web_search`);
+const OWN_WEB_SEARCH_CATALOG = withoutWebSearch(BUILTIN_TOOL_CATALOG);
+const OWN_WEB_SEARCH_SEARCHABLE = withoutWebSearch(SEARCHABLE_TOOL_CATALOG);
 
+/** The default catalog a provider lists: names in tool_search and MCP tool lists. */
 function catalogFor(provider: AgentProviderId) {
   return OWN_WEB_SEARCH_PROVIDERS.has(provider) ? OWN_WEB_SEARCH_CATALOG : BUILTIN_TOOL_CATALOG;
+}
+
+/** What a provider can search, describe and call, on-demand tools included. */
+function searchableFor(provider: AgentProviderId) {
+  return OWN_WEB_SEARCH_PROVIDERS.has(provider) ? OWN_WEB_SEARCH_SEARCHABLE : SEARCHABLE_TOOL_CATALOG;
 }
 
 function catalogNames(catalog: typeof BUILTIN_TOOL_CATALOG): string {
@@ -113,7 +142,7 @@ const kimiCallShape = {
 };
 
 const TOOL_SEARCH_DESCRIPTION =
-  "Find built-in tools by keywords or qualified name: queries (array) or query. Returns short descriptions, default 5, max 10; the best matches also give inputSchema and guidance. Run found tools with tool_call, not directly. Describe others before use.";
+  "Find built-in tools by keywords or qualified name: queries (array) or query. Returns short descriptions, default 5, max 10; the best matches also give inputSchema and guidance. Run found tools with tool_call, not directly. Describe others before use. Also finds on-demand voice, workspace, key, app-action tools.";
 
 function toolDefinitions(catalog: typeof BUILTIN_TOOL_CATALOG) {
   return [
@@ -275,7 +304,7 @@ export function withChannelTools(namespaces: readonly DynamicToolNamespace[]): D
 export function claudeBridgedToolName(name: string, input: unknown): string {
   if (name !== "mcp__openbot__tool_call") return name;
   const called = bridgedName(input);
-  const entry = called ? catalogEntry(BUILTIN_TOOL_CATALOG, called) : undefined;
+  const entry = called ? catalogEntry(SEARCHABLE_TOOL_CATALOG, called) : undefined;
   return entry ? `mcp__${entry.namespace}__${entry.tool}` : name;
 }
 
@@ -453,7 +482,7 @@ export function deferredCallArgumentsError(
   if (callsDiscoveryTool(params.arguments)) return sourceText("error.agent.toolCallDiscoveryTool");
   const error = refusedCallError(params, provider);
   const named = bridgedName(params.arguments);
-  if (error === null || (named !== null && catalogEntry(catalogFor(provider), named))) return error;
+  if (error === null || (named !== null && catalogEntry(searchableFor(provider), named))) return error;
   const note = unknownToolNote();
   return note ? `${error} ${note}` : error;
 }
@@ -468,7 +497,7 @@ function refusedCallError(params: DynamicToolCallParams, provider: AgentProvider
       ? sourceText("error.agent.toolCallArgumentsNotObject")
       : null;
   }
-  const catalog = catalogFor(provider);
+  const catalog = searchableFor(provider);
   const name = calledName(parsed.data);
   const dot = name.lastIndexOf(".");
   const namespace = dot < 0 ? null : name.slice(0, dot);
@@ -485,7 +514,7 @@ export function resolveDeferredTool(
 ): DynamicToolCallParams | null {
   const parsed = parseCall(params);
   if (!parsed.success) return null;
-  const entry = catalogEntry(catalogFor(provider), calledName(parsed.data));
+  const entry = catalogEntry(searchableFor(provider), calledName(parsed.data));
   if (!entry) return null;
   const args = withSchemaTypes(parsed.data.arguments, entry.inputSchema);
   return { ...params, namespace: entry.namespace, tool: entry.tool, arguments: args };
@@ -493,7 +522,7 @@ export function resolveDeferredTool(
 
 export function deferredNullValueError(resolved: DynamicToolCallParams, provider: AgentProviderId): string | null {
   const name = `${resolved.namespace}.${resolved.tool}`;
-  const entry = catalogEntry(catalogFor(provider), name);
+  const entry = catalogEntry(searchableFor(provider), name);
   if (!entry || !isRecord(resolved.arguments)) return null;
   const paths = nullStructuredItemPaths(resolved.arguments, entry.inputSchema);
   return paths.length === 0 ? null : sourceText("error.agent.toolCallNullValue", { name, paths: paths.join(", ") });
@@ -530,7 +559,7 @@ function toolGuidanceFor(entries: readonly (typeof BUILTIN_TOOL_CATALOG)[number]
 }
 
 export function discoverTools(params: DynamicToolCallParams, provider: AgentProviderId) {
-  const catalog = catalogFor(provider);
+  const catalog = searchableFor(provider);
   if (params.tool === "tool_search") {
     const search = searchTerms(params);
     if (!search) throw new Error(sourceText("error.agent.toolRequestInvalid"));

@@ -10,7 +10,13 @@ import type { DynamicToolCallParams } from "../protocol";
 import type { AppActionApprovalGate } from "./app-actions";
 import type { ToolApprovalDecision } from "./attention-registry";
 import { handleRunWithKeys, maskValues, publicKeyList } from "./key-runner";
-import { BUILTIN_TOOL_CATALOG } from "./tool-catalog";
+import {
+  BUILTIN_TOOL_CATALOG,
+  discoverTools,
+  resolveDeferredTool,
+  SEARCHABLE_TOOL_CATALOG,
+  toolCatalogNames,
+} from "./tool-catalog";
 import {
   argsOutsideRoot,
   gitPlan,
@@ -117,12 +123,40 @@ describe("risk classes", () => {
     });
   });
 
-  it("advertises the tools to agents", () => {
+  it("loads the tools on demand, outside the default catalog", () => {
     const names = OPENBOT_TOOL_DEFINITIONS.map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(["workspace_shell", "workspace_git", "run_with_keys", "voice_set"]));
-    expect(BUILTIN_TOOL_CATALOG.map((tool) => tool.name)).toEqual(
-      expect.arrayContaining(["openbot.workspace_shell", "openbot.workspace_git", "openbot.run_with_keys"]),
+    const onDemand = ["openbot.workspace_shell", "openbot.workspace_git", "openbot.run_with_keys", "openbot.voice_set"];
+    const core = BUILTIN_TOOL_CATALOG.map((tool) => tool.name);
+    for (const name of onDemand) expect(core).not.toContain(name);
+    expect(toolCatalogNames("codex")).not.toContain("workspace_shell");
+    const found = discoverTools(
+      {
+        threadId: "t",
+        turnId: "u",
+        callId: "c",
+        namespace: "openbot",
+        tool: "tool_search",
+        arguments: { query: "workspace_git" },
+      },
+      "codex",
     );
+    const first = found.tools[0];
+    expect(first?.name).toBe("openbot.workspace_git");
+    expect(first && "inputSchema" in first).toBe(true);
+    const resolved = resolveDeferredTool(
+      {
+        threadId: "t",
+        turnId: "u",
+        callId: "c",
+        namespace: "openbot",
+        tool: "tool_call",
+        arguments: { name: "openbot.voice_set", arguments: { speed: 1.1 } },
+      },
+      "codex",
+    );
+    expect(resolved).toMatchObject({ namespace: "openbot", tool: "voice_set" });
+    expect(SEARCHABLE_TOOL_CATALOG.map((tool) => tool.name)).toEqual(expect.arrayContaining(onDemand));
   });
 });
 

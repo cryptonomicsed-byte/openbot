@@ -23,7 +23,7 @@ import {
   summarizeArgs,
 } from "./app-actions";
 import type { ToolApprovalDecision } from "./attention-registry";
-import { BUILTIN_TOOL_CATALOG } from "./tool-catalog";
+import { BUILTIN_TOOL_CATALOG, ON_DEMAND_TOOL_CATALOG } from "./tool-catalog";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 
@@ -122,8 +122,10 @@ describe("app action registry", () => {
     expect(names).toContain("app_action_search");
     expect(names).toContain("app_action_call");
     const catalog = BUILTIN_TOOL_CATALOG.map((tool) => tool.name);
-    expect(catalog).toContain("openbot.app_action_search");
-    expect(catalog).toContain("openbot.app_action_call");
+    expect(catalog).not.toContain("openbot.app_action_search");
+    expect(ON_DEMAND_TOOL_CATALOG.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(["openbot.app_action_search", "openbot.app_action_call"]),
+    );
   });
 });
 
