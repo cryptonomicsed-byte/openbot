@@ -8,6 +8,7 @@ import type { SavedApiKey } from "../agent-api-keys";
 import { OPENBOT_TOOL_DEFINITIONS } from "../openbot-tools";
 import type { DynamicToolCallParams } from "../protocol";
 import type { AppActionApprovalGate } from "./app-actions";
+import { parseApprovalRules, type StandingRequest, standingRule } from "./approval-rules";
 import type { ToolApprovalDecision } from "./attention-registry";
 import { handleRunWithKeys, maskValues, publicKeyList } from "./key-runner";
 import {
@@ -214,6 +215,37 @@ describe("workspace tools", () => {
     expect(asked.length).toBe(4);
     expect(asked[3]).toContain("destructive");
     expect(audit.entries.filter((entry) => entry.outcome === "approval-granted").length).toBe(4);
+  });
+
+  it("runs a write under the owner's rule, but still asks before a push", async () => {
+    const audit = new MemoryAudit();
+    const asked: string[] = [];
+    const rules = parseApprovalRules(
+      JSON.stringify({
+        version: 1,
+        rules: [
+          { id: "branches", tool: "workspace_git", match: "git switch -c agent/*" },
+          { id: "everything", tool: "workspace_git", match: "*" },
+        ],
+      }),
+    );
+    const options = {
+      workspace: { root, audit },
+      gate: {
+        ...gate("decline", asked),
+        standing: (request: StandingRequest) => standingRule(rules, request)?.id ?? null,
+      },
+      redact: (text: string) => text,
+    };
+    const run = (args: unknown) =>
+      Effect.runPromise(handleWorkspaceTool(call("workspace_git", args), "agent-1", options));
+    await run({ op: "create_branch", branch: "agent/rule" });
+    expect(git(root, "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("agent/rule");
+    expect(asked).toEqual([]);
+    expect(audit.entries.map((entry) => entry.outcome)).toEqual(["approval-rule", "ok"]);
+    const pushed = await run({ op: "push" });
+    expect(resultText(pushed)).toContain("declined");
+    expect(asked).toHaveLength(1);
   });
 
   it("tells the agent how to set up a missing workspace", async () => {

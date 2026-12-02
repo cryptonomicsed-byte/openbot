@@ -212,6 +212,7 @@ import { AgentRemoval, AgentRemovalFailed } from "./agent/agent-removal";
 import { AgentSettingsRefused } from "./agent/agent-settings-refused";
 import type { AppActionAudit, AppActionInvoker } from "./agent/app-actions";
 import type { ApprovalAutomationPolicy } from "./agent/approval-automation";
+import type { StandingApproval } from "./agent/approval-rules";
 import { AttachmentGateway } from "./agent/attachment-gateway";
 import {
   type ApprovalResponder,
@@ -488,6 +489,7 @@ export interface AgentServiceOptions {
   appActions?: AppActionInvoker | null;
   appActionAudit?: AppActionAudit | null;
   toolReceipts?: ToolReceipts | null;
+  approvalRules?: StandingApproval | null;
   selfModifyWorkspace?: SelfModifyWorkspace | null;
   clearPictureBackground?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   screenCapture?: ScreenCaptureHost | null;
@@ -2304,6 +2306,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(options.appActions === undefined ? {} : { appActions: options.appActions }),
       ...(options.appActionAudit === undefined ? {} : { appActionAudit: options.appActionAudit }),
       ...(options.toolReceipts === undefined ? {} : { toolReceipts: options.toolReceipts }),
+      ...(options.approvalRules === undefined ? {} : { approvalRules: options.approvalRules }),
       ...(options.selfModifyWorkspace === undefined ? {} : { selfModifyWorkspace: options.selfModifyWorkspace }),
       voiceControls: this.#voiceControls,
       ...(options.screenCapture === undefined ? {} : { screenCapture: options.screenCapture }),

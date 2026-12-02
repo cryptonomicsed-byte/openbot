@@ -22,6 +22,7 @@ import {
   READ_ACTIONS,
   summarizeArgs,
 } from "./app-actions";
+import { parseApprovalRules, type StandingApproval, standingRule } from "./approval-rules";
 import type { ToolApprovalDecision } from "./attention-registry";
 import { BUILTIN_TOOL_CATALOG, ON_DEMAND_TOOL_CATALOG } from "./tool-catalog";
 
@@ -286,6 +287,7 @@ class FakeGate implements AppActionApprovalGate {
     this.requestedByPerson = requestedByPerson;
     this.requestersAllowed = requestersAllowed;
   }
+  standing: StandingApproval | undefined;
   approve(reason: string) {
     this.reasons.push(reason);
     return Effect.succeed(this.#decision);
@@ -391,5 +393,60 @@ describe("owner approval for write and destructive actions", () => {
     expect(JSON.parse(text(response)).actions).toContainEqual(
       expect.objectContaining({ id: "agent.setSidebarPins", run: "owner-approval" }),
     );
+  });
+});
+
+describe("standing approval rules", () => {
+  const rules = parseApprovalRules(
+    JSON.stringify({
+      version: 1,
+      rules: [
+        { id: "pins", tool: "app_action_call", match: "agent.setSidebarPins" },
+        { id: "agents", tool: "app_action_call", match: "agent.*" },
+      ],
+    }),
+  );
+  const withRules = (gate: FakeGate) => {
+    gate.standing = (request) => standingRule(rules, request)?.id ?? null;
+    return gate;
+  };
+  const pins = () => call("app_action_call", { action: "agent.setSidebarPins", payload: { pins: ["a1"] } });
+
+  it("runs a matching write without a card and logs the rule", async () => {
+    const audit = new MemoryAudit();
+    const invoker = new FakeInvoker(new Map([[channelOf("agent.setSidebarPins"), '{"ok":true}']]));
+    const gate = withRules(new FakeGate("decline"));
+    const response = await runGated(pins(), invoker, audit, gate);
+    expect(response.success).toBe(true);
+    expect(gate.reasons).toEqual([]);
+    expect(invoker.calls).toHaveLength(1);
+    expect(audit.entries.map((entry) => [entry.outcome, entry.detail])).toEqual([
+      ["approval-rule", "Owner rule pins"],
+      ["ok", undefined],
+    ]);
+  });
+
+  it("still asks for destructive actions and still needs a person's own request", async () => {
+    const audit = new MemoryAudit();
+    const invoker = new FakeInvoker(
+      new Map([
+        [channelOf("agent.deleteAgent"), "null"],
+        [channelOf("agent.setSidebarPins"), "null"],
+      ]),
+    );
+    const gate = withRules(new FakeGate("decline"));
+    await runGated(
+      call("app_action_call", { action: "agent.deleteAgent", payload: { agentId: "a" } }),
+      invoker,
+      audit,
+      gate,
+    );
+    expect(gate.reasons).toHaveLength(1);
+    expect(invoker.calls).toEqual([]);
+
+    const routine = withRules(new FakeGate("accept", false));
+    const refused = await runGated(pins(), invoker, audit, routine);
+    expect(text(refused)).toContain("Only a person's own message");
+    expect(invoker.calls).toEqual([]);
   });
 });

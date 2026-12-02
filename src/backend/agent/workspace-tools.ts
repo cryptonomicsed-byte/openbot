@@ -47,7 +47,8 @@ export interface WorkspaceToolAuditEntry {
     | "approval-requested"
     | "approval-granted"
     | "approval-denied"
-    | "approval-cancelled";
+    | "approval-cancelled"
+    | "approval-rule";
   detail?: string;
   durationMs?: number;
 }
@@ -470,19 +471,23 @@ export const handleWorkspaceTool = Effect.fn("WorkspaceTool.handle")(function* (
         `${reason} is a ${risk} step in OpenBot's own source. Only a person's own message in your OpenBot chat can start it, with the owner's approval. Do not retry in this turn.`,
       );
     }
-    yield* audited("approval-requested");
-    const decision = yield* gate.approve(
-      `Run the ${risk} step "${argv.join(" ").slice(0, 300)}" in OpenBot's own source clone ${workspace.root}`,
-    );
-    if (decision === "cancel") {
-      yield* audited("approval-cancelled");
-      return openBotToolResult({ status: "cancelled", next: "Nobody answered the card, so the step did not run." });
+    const rule = gate.standing?.({ tool: base.tool, agentId: base.agentId, subject: argv.join(" "), risk }) ?? null;
+    if (rule !== null) yield* audited("approval-rule", { detail: `Owner rule ${rule}` });
+    else {
+      yield* audited("approval-requested");
+      const decision = yield* gate.approve(
+        `Run the ${risk} step "${argv.join(" ").slice(0, 300)}" in OpenBot's own source clone ${workspace.root}`,
+      );
+      if (decision === "cancel") {
+        yield* audited("approval-cancelled");
+        return openBotToolResult({ status: "cancelled", next: "Nobody answered the card, so the step did not run." });
+      }
+      if (decision !== "accept") {
+        yield* audited("approval-denied");
+        return openBotToolResult({ status: "declined", next: "The owner selected Deny. Do not run it another way." });
+      }
+      yield* audited("approval-granted");
     }
-    if (decision !== "accept") {
-      yield* audited("approval-denied");
-      return openBotToolResult({ status: "declined", next: "The owner selected Deny. Do not run it another way." });
-    }
-    yield* audited("approval-granted");
   }
   const started = Date.now();
   const outcome = yield* Effect.result(

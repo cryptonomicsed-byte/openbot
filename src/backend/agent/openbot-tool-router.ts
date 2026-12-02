@@ -152,6 +152,7 @@ import {
   handleAppActionTool,
 } from "./app-actions";
 import { type ApprovalAutomationPolicy, NO_APPROVAL_AUTOMATION } from "./approval-automation";
+import type { StandingApproval } from "./approval-rules";
 import type { AttachmentGateway } from "./attachment-gateway";
 import type { AttentionRegistry, CodexSubagentParent } from "./attention-registry";
 import { type AvatarImageDecoder, loadAvatarFile } from "./avatar-file";
@@ -286,6 +287,7 @@ import { ToolOperationFailed, toolStep, toToolOperationFailed } from "./tool-ope
 import type { ToolReceipts } from "./tool-receipts";
 import type { AgentBrowserHost } from "./turn-lifecycle";
 import { unknownAgentMessage } from "./unknown-agent";
+import { markUntrustedResult } from "./untrusted-content";
 import { handleUpdateAgentsTool } from "./update-agents-tool";
 import { READ_VIDEO_DEFAULT_FRAMES, readVideoToolSchema, type VideoReaderHost } from "./video-reader";
 import { visualPageText } from "./visual-page-text";
@@ -535,6 +537,7 @@ export interface OpenBotToolRouterOptions {
   appActions?: AppActionInvoker | null | undefined;
   appActionAudit?: AppActionAudit | null | undefined;
   toolReceipts?: ToolReceipts | null | undefined;
+  approvalRules?: StandingApproval | null | undefined;
   selfModifyWorkspace?: SelfModifyWorkspace | null | undefined;
   voiceControls?: VoiceControlRegistry | null | undefined;
   screenCapture?: ScreenCaptureHost | null | undefined;
@@ -599,6 +602,7 @@ export class OpenBotToolRouter {
   readonly #appActions: AppActionInvoker | null;
   readonly #appActionAudit: AppActionAudit | null;
   readonly #toolReceipts: ToolReceipts | null;
+  readonly #approvalRules: StandingApproval | null;
   readonly #selfModifyWorkspace: SelfModifyWorkspace | null;
   readonly #voiceControls: VoiceControlRegistry | null;
   readonly #screenCapture: ScreenCaptureHost | null;
@@ -677,6 +681,7 @@ export class OpenBotToolRouter {
     this.#appActions = options.appActions ?? null;
     this.#appActionAudit = options.appActionAudit ?? null;
     this.#toolReceipts = options.toolReceipts ?? null;
+    this.#approvalRules = options.approvalRules ?? null;
     this.#selfModifyWorkspace = options.selfModifyWorkspace ?? null;
     this.#voiceControls = options.voiceControls ?? null;
     this.#screenCapture = options.screenCapture ?? null;
@@ -1123,7 +1128,10 @@ export class OpenBotToolRouter {
               Effect.tap((result) =>
                 Effect.sync(() => {
                   if (!result.success) this.#rememberToolFailure(toolRequest.params.threadId, tool, result);
-                  client.respond(toolRequest.id, this.#receipted(toolRequest.params, result));
+                  client.respond(
+                    toolRequest.id,
+                    this.#receipted(toolRequest.params, markUntrustedResult(tool, result)),
+                  );
                 }),
               ),
             );
@@ -1782,6 +1790,7 @@ export class OpenBotToolRouter {
             agentAccessRank("manage"),
       ),
       approve: (reason) => this.#ownerApproval(client, request, params, senderAgentId, reason),
+      standing: this.#approvalRules ?? undefined,
     };
   }
 

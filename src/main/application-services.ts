@@ -77,6 +77,7 @@ import {
 } from "electron";
 import { toAgentRemovalFailed } from "../backend/agent/agent-removal";
 import { APP_ACTION_AUDIT_FILE, JsonlAppActionAudit } from "../backend/agent/app-actions";
+import { APPROVAL_RULES_FILE, ApprovalRulesFile } from "../backend/agent/approval-rules";
 import { pasteCodeLoginSupported } from "../backend/agent/cli-code-login";
 import { toHostedSiteOperationFailed } from "../backend/agent/hosted-site-coordinator";
 import { toMcpGatewayFailed } from "../backend/agent/mcp-gateway";
@@ -2270,6 +2271,7 @@ export async function createApplicationServices({
     appActions: { callable: hasInProcessIpcHandler, invoke: invokeIpcInProcess },
     appActionAudit: new JsonlAppActionAudit(join(app.getPath("userData"), APP_ACTION_AUDIT_FILE)),
     toolReceipts: new ToolReceipts(new JsonlToolReceiptLog(app.getPath("userData"))),
+    approvalRules: new ApprovalRulesFile(join(app.getPath("userData"), APPROVAL_RULES_FILE)).standing,
     selfModifyWorkspace,
     clearPictureBackground: (bytes) => {
       const picture = nativeImage.createFromBuffer(Buffer.from(bytes));

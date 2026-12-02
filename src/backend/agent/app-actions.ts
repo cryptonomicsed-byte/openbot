@@ -8,6 +8,7 @@ import { Effect, Result } from "effect";
 import { z } from "zod";
 import type { DynamicToolCallParams } from "../protocol";
 import { APP_ACTION_SIGNATURES } from "./app-action-signatures.generated";
+import type { StandingApproval } from "./approval-rules";
 import type { ToolApprovalDecision } from "./attention-registry";
 import { type OpenBotToolResponse, openBotToolFailure, openBotToolResult } from "./routine-tools";
 import type { ToolOperationFailed } from "./tool-operation";
@@ -424,7 +425,8 @@ export interface AppActionAuditEntry {
     | "approval-requested"
     | "approval-granted"
     | "approval-denied"
-    | "approval-cancelled";
+    | "approval-cancelled"
+    | "approval-rule";
   detail?: string;
   durationMs?: number;
 }
@@ -499,6 +501,8 @@ export interface AppActionApprovalGate {
   requestersAllowed: boolean;
   /** An owner-only card (attention.awaitToolApproval with ownerOnly: true). */
   approve(reason: string): Effect.Effect<ToolApprovalDecision, ToolOperationFailed>;
+  /** The owner's standing rules (approval-rules.ts): the id of a rule that allows a write step, or null. */
+  standing?: StandingApproval | undefined;
 }
 
 export interface AppActionToolOptions {
@@ -680,20 +684,29 @@ export const handleAppActionTool = Effect.fn("AppActionTool.handle")(function* (
         `${action.id} needs a requester who can administer this server and manage this agent. Do not retry.`,
       );
     }
-    yield* audited("approval-requested");
-    const decision = yield* gate.approve(approvalReason(action, args));
-    if (decision === "cancel") {
-      yield* audited("approval-cancelled");
-      return openBotToolResult({ status: "cancelled", next: `Nobody answered the card, so ${action.id} did not run.` });
+    const rule =
+      gate.standing?.({ tool: "app_action_call", agentId: base.agentId, subject: action.id, risk: action.risk }) ??
+      null;
+    if (rule !== null) yield* audited("approval-rule", `Owner rule ${rule}`);
+    else {
+      yield* audited("approval-requested");
+      const decision = yield* gate.approve(approvalReason(action, args));
+      if (decision === "cancel") {
+        yield* audited("approval-cancelled");
+        return openBotToolResult({
+          status: "cancelled",
+          next: `Nobody answered the card, so ${action.id} did not run.`,
+        });
+      }
+      if (decision !== "accept") {
+        yield* audited("approval-denied");
+        return openBotToolResult({
+          status: "declined",
+          next: `The owner selected Deny, so ${action.id} did not run. Do not run it another way, and do not ask again for this request.`,
+        });
+      }
+      yield* audited("approval-granted");
     }
-    if (decision !== "accept") {
-      yield* audited("approval-denied");
-      return openBotToolResult({
-        status: "declined",
-        next: `The owner selected Deny, so ${action.id} did not run. Do not run it another way, and do not ask again for this request.`,
-      });
-    }
-    yield* audited("approval-granted");
   }
   const wire = action.scoped ? { serverId: LOCAL_SERVER_ID, payload: payload ?? null } : payload;
   const started = Date.now();
