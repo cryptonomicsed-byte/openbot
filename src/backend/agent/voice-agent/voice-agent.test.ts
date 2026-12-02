@@ -410,6 +410,7 @@ describe("agent reasoning bridge", () => {
       turn: () => "turn-1",
       answer: () => "The answer. It has two sentences.",
       interrupt: (_agent, turnId) => interrupted.push(turnId),
+      speaks: () => true,
     });
     const layer = bridge.layer("agent-1");
     const controller = new AbortController();
@@ -450,6 +451,59 @@ describe("agent reasoning bridge", () => {
     second.abort();
     await pending;
     expect(interrupted).toEqual(["turn-1"]);
+  });
+});
+
+describe("agent reasoning bridge streaming", () => {
+  it("yields reply deltas as the agent writes them and skips commentary", async () => {
+    const { AgentReasoningBridge } = await import("./agent-reasoning");
+    const bridge = new AgentReasoningBridge({
+      label: () => "codex",
+      threadId: () => "thread-1",
+      noteVoiceTurn: () => {},
+      send: async () => "delivery-1",
+      turn: () => "turn-1",
+      answer: () => "First. Second.",
+      interrupt: () => {},
+      speaks: (_agent, messageId) => messageId === "answer",
+    });
+    const parts: string[] = [];
+    const run = (async () => {
+      for await (const part of bridge.layer("agent-1").reply({
+        text: "hi",
+        interruptNote: null,
+        verbosity: "",
+        mood: "neutral",
+        signal: new AbortController().signal,
+      }))
+        parts.push(part);
+    })();
+    await vi.waitFor(() => expect(bridge.waiting).toBe(1));
+    const delta = (messageId: string, text: string, turnId = "turn-1") =>
+      bridge.observe({
+        type: "conversation-delta",
+        agentId: "agent-1",
+        threadId: "thread-1",
+        turnId,
+        messageId,
+        delta: text,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        revision: 1,
+      });
+    delta("commentary", "Let me look. ");
+    delta("answer", "First. ");
+    delta("answer", "late", "turn-2");
+    await vi.waitFor(() => expect(parts).toEqual(["First. "]));
+    delta("answer", "Second.");
+    bridge.observe({
+      type: "turn-completed",
+      agentId: "agent-1",
+      threadId: "thread-1",
+      turnId: "turn-1",
+      status: "completed",
+    });
+    await run;
+    expect(parts).toEqual(["First. ", "Second."]);
   });
 });
 

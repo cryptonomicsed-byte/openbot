@@ -345,6 +345,7 @@ import type { VideoReaderHost } from "./agent/video-reader";
 import { AgentReasoningBridge } from "./agent/voice-agent/agent-reasoning";
 import { VoiceAgentSession, type VoiceAgentSessionOptions } from "./agent/voice-agent/voice-agent-session";
 import { VoiceControlRegistry } from "./agent/voice-agent/voice-controls";
+import { readVoiceKey, type VoiceKeyLookup, type VoiceKeySource } from "./agent/voice-agent/voice-key";
 import { WarmGenerations } from "./agent/warm-generations";
 import { removeWebhookSecretKey, type WebhookRoutineWriter } from "./agent/webhook-routine-tool";
 import {
@@ -653,6 +654,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   readonly #liveVoice: LiveVoice;
   readonly #voiceControls = new VoiceControlRegistry();
   readonly #voiceReasoning: AgentReasoningBridge;
+  readonly #voiceKeys: VoiceKeySource | null;
   readonly #liveVoiceRelayed = new Map<string, LiveVoiceRelayed>();
   readonly #fromChrome = new Set<string>();
   readonly #queue: QueueControls;
@@ -2191,7 +2193,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       answer: (agentId, threadId, turnId) =>
         this.#store.get(agentId)?.threadId === threadId ? this.#turnAnswer(agentId, turnId) : null,
       interrupt: (agentId, turnId) => Effect.runFork(this.interrupt(agentId, turnId).pipe(Effect.ignore)),
+      speaks: (agentId, messageId) => {
+        const message = this.#conversation.loadedSnapshot(agentId)?.messages.find((entry) => entry.id === messageId);
+        return message !== undefined && isAnswer({ ...message, text: message.text || "-" });
+      },
     });
+    this.#voiceKeys = options.agentApiKeys ?? null;
     this.#removal = new AgentRemoval({
       store,
       mailbox,
@@ -6645,6 +6652,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       .pipe(
         Effect.mapError((failure) => new AgentLifecycleFailed({ operation: "startLiveVoice", cause: failure.cause })),
       );
+  }
+
+  /** The saved Cartesia key for an agent's voice calls. Never pass the value to a model or a log. */
+  voiceAgentKey(agentId: string): Promise<VoiceKeyLookup> {
+    return readVoiceKey(this.#voiceKeys, agentId);
+  }
+
+  hasAgent(agentId: string): boolean {
+    return this.#store.get(agentId) !== undefined;
   }
 
   startVoiceAgentSession(
