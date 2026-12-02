@@ -337,6 +337,7 @@ import {
 } from "./agent/thread-items";
 import { type RuntimeRefreshTiming, ThreadLifecycle } from "./agent/thread-lifecycle";
 import { ToolOperationFailed, toToolOperationFailed } from "./agent/tool-operation";
+import type { ToolReceipts } from "./agent/tool-receipts";
 import { TurnContext } from "./agent/turn-context";
 import { type AgentBrowserHost, FAILOVER_CAUSES, isStreamingDelta, TurnLifecycle } from "./agent/turn-lifecycle";
 import { sideSessionUsageObserver, workflowUsageObserver } from "./agent/usage-collection";
@@ -486,6 +487,7 @@ export interface AgentServiceOptions {
   setCommitCoAuthor?: SetCommitCoAuthor | undefined;
   appActions?: AppActionInvoker | null;
   appActionAudit?: AppActionAudit | null;
+  toolReceipts?: ToolReceipts | null;
   selfModifyWorkspace?: SelfModifyWorkspace | null;
   clearPictureBackground?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   screenCapture?: ScreenCaptureHost | null;
@@ -2301,6 +2303,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(options.setCommitCoAuthor === undefined ? {} : { setCommitCoAuthor: options.setCommitCoAuthor }),
       ...(options.appActions === undefined ? {} : { appActions: options.appActions }),
       ...(options.appActionAudit === undefined ? {} : { appActionAudit: options.appActionAudit }),
+      ...(options.toolReceipts === undefined ? {} : { toolReceipts: options.toolReceipts }),
       ...(options.selfModifyWorkspace === undefined ? {} : { selfModifyWorkspace: options.selfModifyWorkspace }),
       voiceControls: this.#voiceControls,
       ...(options.screenCapture === undefined ? {} : { screenCapture: options.screenCapture }),

@@ -283,6 +283,7 @@ import {
   UnknownToolNamesError,
 } from "./tool-catalog";
 import { ToolOperationFailed, toolStep, toToolOperationFailed } from "./tool-operation";
+import type { ToolReceipts } from "./tool-receipts";
 import type { AgentBrowserHost } from "./turn-lifecycle";
 import { unknownAgentMessage } from "./unknown-agent";
 import { handleUpdateAgentsTool } from "./update-agents-tool";
@@ -533,6 +534,7 @@ export interface OpenBotToolRouterOptions {
   setCommitCoAuthor?: SetCommitCoAuthor | undefined;
   appActions?: AppActionInvoker | null | undefined;
   appActionAudit?: AppActionAudit | null | undefined;
+  toolReceipts?: ToolReceipts | null | undefined;
   selfModifyWorkspace?: SelfModifyWorkspace | null | undefined;
   voiceControls?: VoiceControlRegistry | null | undefined;
   screenCapture?: ScreenCaptureHost | null | undefined;
@@ -596,6 +598,7 @@ export class OpenBotToolRouter {
   readonly #setCommitCoAuthor: SetCommitCoAuthor | null;
   readonly #appActions: AppActionInvoker | null;
   readonly #appActionAudit: AppActionAudit | null;
+  readonly #toolReceipts: ToolReceipts | null;
   readonly #selfModifyWorkspace: SelfModifyWorkspace | null;
   readonly #voiceControls: VoiceControlRegistry | null;
   readonly #screenCapture: ScreenCaptureHost | null;
@@ -673,6 +676,7 @@ export class OpenBotToolRouter {
     this.#setCommitCoAuthor = options.setCommitCoAuthor ?? null;
     this.#appActions = options.appActions ?? null;
     this.#appActionAudit = options.appActionAudit ?? null;
+    this.#toolReceipts = options.toolReceipts ?? null;
     this.#selfModifyWorkspace = options.selfModifyWorkspace ?? null;
     this.#voiceControls = options.voiceControls ?? null;
     this.#screenCapture = options.screenCapture ?? null;
@@ -1119,7 +1123,7 @@ export class OpenBotToolRouter {
               Effect.tap((result) =>
                 Effect.sync(() => {
                   if (!result.success) this.#rememberToolFailure(toolRequest.params.threadId, tool, result);
-                  client.respond(toolRequest.id, result);
+                  client.respond(toolRequest.id, this.#receipted(toolRequest.params, result));
                 }),
               ),
             );
@@ -1685,6 +1689,38 @@ export class OpenBotToolRouter {
         return openBotToolFailure("Too many tries. Wait one minute, then try again once.");
     }
   });
+
+  /** Signs the result, checks the signature, and logs the receipt; an unverified result counts as not run. */
+  #receipted<Result extends { readonly success: boolean; readonly contentItems: readonly unknown[] }>(
+    call: {
+      readonly threadId: string;
+      readonly turnId: string;
+      readonly callId: string;
+      readonly namespace?: string | null | undefined;
+      readonly tool: string;
+      readonly arguments?: unknown;
+    },
+    result: Result,
+  ): Result | ReturnType<typeof openBotToolFailure> {
+    const receipts = this.#toolReceipts;
+    if (!receipts) return result;
+    const facts = {
+      threadId: call.threadId,
+      turnId: call.turnId,
+      callId: call.callId,
+      namespace: call.namespace ?? null,
+      tool: call.tool,
+      arguments: call.arguments ?? null,
+    };
+    const agentId = this.#conversation.agentForThread(call.threadId) ?? "";
+    const receipt = receipts.issue(agentId, facts, result);
+    if (!receipts.verify(receipt, facts, result)) {
+      logger.warn("A tool result failed its receipt check.", { tool: call.tool });
+      return openBotToolFailure("OpenBot could not verify this tool result. Treat the call as not run.");
+    }
+    receipts.record(receipt);
+    return result;
+  }
 
   #rememberToolFailure(
     threadId: string,

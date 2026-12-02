@@ -82,6 +82,7 @@ import { toHostedSiteOperationFailed } from "../backend/agent/hosted-site-coordi
 import { toMcpGatewayFailed } from "../backend/agent/mcp-gateway";
 import { ProviderAccountStore } from "../backend/agent/provider-account-store";
 import { toToolOperationFailed } from "../backend/agent/tool-operation";
+import { JsonlToolReceiptLog, ToolReceipts } from "../backend/agent/tool-receipts";
 import { loadSelfModifyWorkspace } from "../backend/agent/workspace-tools";
 import { AgentApiKeys } from "../backend/agent-api-keys";
 import { AgentDatabaseSupervisor } from "../backend/agent-data/agent-database-supervisor";
@@ -2268,6 +2269,7 @@ export async function createApplicationServices({
     setCommitCoAuthor: (enabled) => agentDefaultsSettings.update({ commitCoAuthor: enabled }),
     appActions: { callable: hasInProcessIpcHandler, invoke: invokeIpcInProcess },
     appActionAudit: new JsonlAppActionAudit(join(app.getPath("userData"), APP_ACTION_AUDIT_FILE)),
+    toolReceipts: new ToolReceipts(new JsonlToolReceiptLog(app.getPath("userData"))),
     selfModifyWorkspace,
     clearPictureBackground: (bytes) => {
       const picture = nativeImage.createFromBuffer(Buffer.from(bytes));
