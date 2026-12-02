@@ -144,6 +144,7 @@ import {
 import { AgentInterruptTool } from "./agent-interrupt-tool";
 import type { AgentMemories } from "./agent-memories";
 import { AgentSettingsRefused } from "./agent-settings-refused";
+import { APP_ACTION_TOOL_NAMES, type AppActionAudit, type AppActionInvoker, handleAppActionTool } from "./app-actions";
 import { type ApprovalAutomationPolicy, NO_APPROVAL_AUTOMATION } from "./approval-automation";
 import type { AttachmentGateway } from "./attachment-gateway";
 import type { AttentionRegistry, CodexSubagentParent } from "./attention-registry";
@@ -516,6 +517,8 @@ export interface OpenBotToolRouterOptions {
   approvalAutomation?: ApprovalAutomationPolicy | undefined;
   visualPreview?: ChatVisualPreviewHost | null | undefined;
   setCommitCoAuthor?: SetCommitCoAuthor | undefined;
+  appActions?: AppActionInvoker | null | undefined;
+  appActionAudit?: AppActionAudit | null | undefined;
   screenCapture?: ScreenCaptureHost | null | undefined;
   videoReader?: VideoReaderHost | null | undefined;
   fitImage?: ImageFitter | null | undefined;
@@ -575,6 +578,8 @@ export class OpenBotToolRouter {
   readonly #approvalAutomation: ApprovalAutomationPolicy;
   readonly #visualPreview: ChatVisualPreviewHost | null;
   readonly #setCommitCoAuthor: SetCommitCoAuthor | null;
+  readonly #appActions: AppActionInvoker | null;
+  readonly #appActionAudit: AppActionAudit | null;
   readonly #screenCapture: ScreenCaptureHost | null;
   readonly #videoReader: VideoReaderHost | null;
   readonly #fitImage: ImageFitter | null;
@@ -648,6 +653,8 @@ export class OpenBotToolRouter {
     this.#approvalAutomation = options.approvalAutomation ?? NO_APPROVAL_AUTOMATION;
     this.#visualPreview = options.visualPreview ?? null;
     this.#setCommitCoAuthor = options.setCommitCoAuthor ?? null;
+    this.#appActions = options.appActions ?? null;
+    this.#appActionAudit = options.appActionAudit ?? null;
     this.#screenCapture = options.screenCapture ?? null;
     this.#videoReader = options.videoReader ?? null;
     this.#fitImage = options.fitImage ?? null;
@@ -2733,6 +2740,13 @@ export class OpenBotToolRouter {
         approve: (reason) => this.#ownerApproval(client, request, params, senderAgentId, reason),
       });
     }
+
+    if (APP_ACTION_TOOL_NAMES.has(params.tool))
+      return yield* handleAppActionTool(params, senderAgentId, {
+        invoker: this.#appActions,
+        audit: this.#appActionAudit,
+        redact: (text) => this.#hooks.redactMcp(text),
+      });
 
     if (params.tool === "delete_agent")
       return yield* handleDeleteAgentTool(params, senderAgentId, {

@@ -76,6 +76,7 @@ import {
   webContents,
 } from "electron";
 import { toAgentRemovalFailed } from "../backend/agent/agent-removal";
+import { APP_ACTION_AUDIT_FILE, JsonlAppActionAudit } from "../backend/agent/app-actions";
 import { pasteCodeLoginSupported } from "../backend/agent/cli-code-login";
 import { toHostedSiteOperationFailed } from "../backend/agent/hosted-site-coordinator";
 import { toMcpGatewayFailed } from "../backend/agent/mcp-gateway";
@@ -312,6 +313,7 @@ import { IdleRestart } from "./idle-restart";
 import { loadIngressQueueKey } from "./ingress-queue-key";
 import { InstanceTransferService } from "./instance-transfer-service";
 import { InterfaceSizeService } from "./interface-size-service";
+import { hasInProcessIpcHandler, invokeIpcInProcess } from "./ipc/define-ipc-group";
 import { prepareToolRuntimeForTest } from "./ipc/mcp-server-handlers";
 import { LanguageService } from "./language-service";
 import { LibraryFoldersService } from "./library-folders-service";
@@ -2262,6 +2264,8 @@ export async function createApplicationServices({
     remoteChatContent: () => remoteChatContent.get().enabled,
     avatarDecoder: (bytes) => !nativeImage.createFromBuffer(Buffer.from(bytes)).isEmpty(),
     setCommitCoAuthor: (enabled) => agentDefaultsSettings.update({ commitCoAuthor: enabled }),
+    appActions: { callable: hasInProcessIpcHandler, invoke: invokeIpcInProcess },
+    appActionAudit: new JsonlAppActionAudit(join(app.getPath("userData"), APP_ACTION_AUDIT_FILE)),
     clearPictureBackground: (bytes) => {
       const picture = nativeImage.createFromBuffer(Buffer.from(bytes));
       if (picture.isEmpty()) return null;

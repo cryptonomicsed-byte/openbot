@@ -210,6 +210,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Result, Schedule, Schema, Scope, 
 import { AgentMemories } from "./agent/agent-memories";
 import { AgentRemoval, AgentRemovalFailed } from "./agent/agent-removal";
 import { AgentSettingsRefused } from "./agent/agent-settings-refused";
+import type { AppActionAudit, AppActionInvoker } from "./agent/app-actions";
 import type { ApprovalAutomationPolicy } from "./agent/approval-automation";
 import { AttachmentGateway } from "./agent/attachment-gateway";
 import {
@@ -478,6 +479,8 @@ export interface AgentServiceOptions {
   visualPreview?: ChatVisualPreviewHost | null;
   remoteChatContent?: (() => boolean) | undefined;
   setCommitCoAuthor?: SetCommitCoAuthor | undefined;
+  appActions?: AppActionInvoker | null;
+  appActionAudit?: AppActionAudit | null;
   clearPictureBackground?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   screenCapture?: ScreenCaptureHost | null;
   videoReader?: VideoReaderHost | null;
@@ -2262,6 +2265,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(options.visualPreview === undefined ? {} : { visualPreview: options.visualPreview }),
       ...(options.remoteChatContent === undefined ? {} : { remoteChatContent: options.remoteChatContent }),
       ...(options.setCommitCoAuthor === undefined ? {} : { setCommitCoAuthor: options.setCommitCoAuthor }),
+      ...(options.appActions === undefined ? {} : { appActions: options.appActions }),
+      ...(options.appActionAudit === undefined ? {} : { appActionAudit: options.appActionAudit }),
       ...(options.screenCapture === undefined ? {} : { screenCapture: options.screenCapture }),
       ...(options.videoReader === undefined ? {} : { videoReader: options.videoReader }),
       ...(options.avatarDecoder === undefined ? {} : { avatarDecoder: options.avatarDecoder }),

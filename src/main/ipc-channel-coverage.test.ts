@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { IPC_ENDPOINTS, type IpcEndpoint, type IpcEndpointGroup } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
+import { APP_ACTIONS } from "../backend/agent/app-actions";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 
@@ -211,6 +212,14 @@ describe("IPC channel coverage", () => {
     ]);
 
     expect(aliasedTwins([...mainSources, ...preloadSources])).toEqual([]);
+  });
+
+  it("binds every read app action with a constructor that has an in-process path", () => {
+    const handlerSources = mainSources.filter((file) => file.startsWith("src/main/ipc/")).map(readSource);
+    const unbound = APP_ACTIONS.filter((action) => action.risk === "read")
+      .map((action) => ({ id: action.id, constructor: handlerConstructor(handlerSources, action.group, action.key) }))
+      .filter((found) => !IN_PROCESS_CONSTRUCTORS.has(found.constructor));
+    expect(unbound).toEqual([]);
   });
 });
 
@@ -456,4 +465,37 @@ function startsRegularExpression(characters: readonly string[], index: number): 
   while (position >= 0 && /\s/.test(characters[position] ?? "")) position -= 1;
   const previous = characters[position];
   return previous === undefined || "(,=:[!&|?{};+-*%~^".includes(previous);
+}
+
+const IN_PROCESS_CONSTRUCTORS: ReadonlySet<string> = new Set([
+  "handler",
+  "payloadHandler",
+  "scopedHandler",
+  "scopedQueryHandler",
+]);
+
+function groupBlocks(source: string, group: string): readonly string[] {
+  const blocks: string[] = [];
+  for (const match of source.matchAll(new RegExp(`\\n\\s+${group}: \\{`, "g"))) {
+    let index = (match.index ?? 0) + match[0].length;
+    const start = index;
+    let depth = 1;
+    while (index < source.length && depth > 0) {
+      if (source[index] === "{") depth += 1;
+      else if (source[index] === "}") depth -= 1;
+      index += 1;
+    }
+    blocks.push(source.slice(start, index));
+  }
+  return blocks;
+}
+
+function handlerConstructor(sources: readonly string[], group: string, key: string): string {
+  for (const source of sources) {
+    for (const block of groupBlocks(source, group)) {
+      const found = block.match(new RegExp(`\\n\\s+${key}: ([\\w.]+)\\(`));
+      if (found?.[1]) return found[1];
+    }
+  }
+  return "missing";
 }

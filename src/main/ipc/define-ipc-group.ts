@@ -26,17 +26,50 @@ export interface BoundHandler<in out Payload, out Result> {
 
 type UntypedHandler = (channel: string) => void;
 
+// In-process path for app_action_call (src/backend/agent/app-actions.ts). Only handlers that
+// need nothing from the renderer event (`handler`, `payloadHandler`, and so the scoped ones)
+// get one; the payload still goes through the same decoder. Handlers that take the event or
+// authorize the sender have no in-process path. Renderer IPC is unchanged.
+type InProcessInvoke = (payload: unknown) => unknown;
+
+const inProcessOf = new WeakMap<UntypedHandler, InProcessInvoke>();
+
+const inProcessHandlers = new Map<string, InProcessInvoke>();
+
+function withInProcess<Bound extends UntypedHandler>(bind: Bound, invoke: InProcessInvoke): Bound {
+  inProcessOf.set(bind, invoke);
+  return bind;
+}
+
+export function hasInProcessIpcHandler(channel: string): boolean {
+  return inProcessHandlers.has(channel);
+}
+
+/** Runs the handler of a request channel in process and returns its result as JSON text. */
+export async function invokeIpcInProcess(channel: string, payload: unknown): Promise<string> {
+  const invoke = inProcessHandlers.get(channel);
+  if (!invoke) throw new Error(`The IPC endpoint ${channel} has no in-process handler.`);
+  const result = await invoke(payload);
+  return JSON.stringify(result ?? null) ?? "null";
+}
+
 export function handler<Handler extends () => unknown>(
   implementation: Handler & TakesNoArguments<Handler>,
 ): BoundHandler<undefined, Awaited<ReturnType<Handler>>> {
-  return (channel) => handleTrusted(channel, implementation);
+  return withInProcess(
+    (channel: string) => handleTrusted(channel, implementation),
+    () => implementation(),
+  );
 }
 
 export function payloadHandler<Payload, Result>(
   decode: PayloadDecoder<Payload>,
   implementation: (payload: Payload) => Result,
 ): BoundHandler<Payload, Awaited<Result>> {
-  return (channel) => handleTrusted(channel, decode, implementation);
+  return withInProcess(
+    (channel: string) => handleTrusted(channel, decode, implementation),
+    (payload) => implementation(decode(payload)),
+  );
 }
 
 export function eventHandler<Handler extends (event: IpcMainInvokeEvent) => unknown>(
@@ -83,6 +116,8 @@ function bindGroup(group: IpcEndpointGroup, handlers: Readonly<Record<string, Un
     const handler = handlers[name];
     if (!handler) throw new Error(`The IPC endpoint ${name} has no handler.`);
     handler(endpoint.channel);
+    const invoke = inProcessOf.get(handler);
+    if (invoke) inProcessHandlers.set(endpoint.channel, invoke);
   }
 }
 

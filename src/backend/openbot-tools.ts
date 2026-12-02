@@ -19,6 +19,12 @@ import { z } from "zod";
 import pluginCatalog from "../../resources/plugin-catalog/catalog.json";
 import { advertisedJsonSchema } from "./agent/advertised-json-schema";
 import { interruptAgentToolSchema } from "./agent/agent-interrupt-tool";
+import {
+  APP_ACTION_CALL_DESCRIPTION,
+  APP_ACTION_SEARCH_DESCRIPTION,
+  appActionCallToolSchema,
+  appActionSearchToolSchema,
+} from "./agent/app-actions";
 import { setBrowserProfileToolSchema } from "./agent/browser-profile-tool";
 import { createChannelToolSchema, listChannelsToolSchema, updateChannelToolSchema } from "./agent/channel-agent-tools";
 import { setCommitCoAuthorToolSchema } from "./agent/commit-co-author-tool";
@@ -503,6 +509,16 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
     description:
       "Turn the OpenBot co-author trailer in the git commits of all agents off or on, when the user asks. The owner approves a card.",
     shape: setCommitCoAuthorToolSchema.shape,
+  },
+  {
+    name: "app_action_search",
+    description: APP_ACTION_SEARCH_DESCRIPTION,
+    shape: appActionSearchToolSchema.shape,
+  },
+  {
+    name: "app_action_call",
+    description: APP_ACTION_CALL_DESCRIPTION,
+    shape: appActionCallToolSchema.shape,
   },
   {
     name: "delete_agent",
