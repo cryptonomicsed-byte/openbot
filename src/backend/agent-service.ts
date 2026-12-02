@@ -6672,6 +6672,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.#store.get(agentId) !== undefined;
   }
 
+  agentName(agentId: string): string | null {
+    return this.#store.get(agentId)?.name ?? null;
+  }
+
   startVoiceAgentSession(
     agentId: string,
     transport: Omit<VoiceAgentSessionOptions, "agentId" | "reasoning" | "controls">,

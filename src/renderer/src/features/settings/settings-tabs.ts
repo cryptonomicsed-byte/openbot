@@ -137,6 +137,10 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
         titleKey: "settings.voice.speech.agentVoice.title",
         descriptionKey: "settings.voice.speech.agentVoice.description",
       },
+      {
+        titleKey: "settings.voice.speech.agentVoiceWake.title",
+        descriptionKey: "settings.voice.speech.agentVoiceWake.description",
+      },
     ],
   },
   {

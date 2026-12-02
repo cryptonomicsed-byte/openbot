@@ -559,6 +559,11 @@ export const messages = defineMessages("mobile.settings", {
   "mobile.settings.voice.speed.footer": "The speed of replies that OpenBot reads aloud, also in a voice conversation.",
   "mobile.settings.voice.speed.value": "{speed}×",
   "mobile.settings.voice.gptLive.title": "GPT live voice",
+  "mobile.settings.voice.wakeWord.title": "Wake word",
+  "mobile.settings.voice.wakeWord.footer":
+    "In an open agent chat, your phone listens for the wake word and starts a voice call when it hears it. It listens on the phone only and sends no audio until the call starts. Phones without on-device speech recognition cannot use it.",
+  "mobile.settings.voice.wakeWord.phrase": "Wake phrase",
+  "mobile.settings.voice.wakeWord.placeholder": "Hey and the agent's name",
   "mobile.settings.voice.gptLive.footer":
     "In a voice conversation with an agent, GPT live voice listens and speaks instead of this phone. It uses the Codex (ChatGPT) sign-in of the computer that runs the server. Your voice goes between this phone and OpenAI, and OpenAI speaks the agent's replies. It needs a server that supports it; other servers use the voice of this phone.",
   "mobile.settings.voice.gptLive.automatic": "Automatic",

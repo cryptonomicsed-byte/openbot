@@ -9,6 +9,7 @@ import {
   DEFAULT_QUIT_GUARD,
   type HostStatus,
   IPC_ENDPOINTS,
+  isLocalVoiceModelId,
   LOCAL_SERVER_ID,
   type QuitGuard,
 } from "@openbot/contracts/ipc";
@@ -956,6 +957,12 @@ function registerIpcHandlers({
                 : voice.transcribe(wav),
             )
           ).text,
+        wake: () =>
+          !speech.getSettings().agentVoiceWake
+            ? { status: "off" }
+            : voiceServer.dictates() || !isLocalVoiceModelId(voice.getSettings().modelId)
+              ? { status: "cloud" }
+              : { status: "local", transcribe: async (wav) => (await runCauseEffect(voice.transcribe(wav))).text },
       }),
     }),
     ...accountIpcHandlers({ centralAuth, host, refreshServers: () => remoteServers.requestDirectoryRefresh() }),

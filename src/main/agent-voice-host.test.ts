@@ -15,7 +15,10 @@ function keys(saved: SavedApiKey[]) {
   return { list: () => Effect.succeed(saved) };
 }
 
-function harness(lookup: () => ReturnType<AgentVoiceHostDependencies["service"]["voiceAgentKey"]>) {
+function harness(
+  lookup: () => ReturnType<AgentVoiceHostDependencies["service"]["voiceAgentKey"]>,
+  wake?: AgentVoiceHostDependencies["wake"],
+) {
   const captured: number[] = [];
   const synthKeys: string[] = [];
   let closed = 0;
@@ -23,6 +26,7 @@ function harness(lookup: () => ReturnType<AgentVoiceHostDependencies["service"][
   const host = new AgentVoiceHost({
     service: {
       hasAgent: (agentId) => agentId === "agent-1",
+      agentName: () => "Nova",
       voiceAgentKey: lookup,
       startVoiceAgentSession: (agentId, transport) => {
         session = { ...transport, agentId, reasoning: { label: "fake", reply: async function* () {} } };
@@ -45,6 +49,7 @@ function harness(lookup: () => ReturnType<AgentVoiceHostDependencies["service"][
       };
     },
     newId: () => "voice-1",
+    ...(wake ? { wake } : {}),
   });
   const sent: AgentVoiceEvent[] = [];
   const owner = { id: 7, send: (event: AgentVoiceEvent) => sent.push(event) };
@@ -119,5 +124,52 @@ describe("agent voice host trust boundary", () => {
     const error = sent.find((event) => event.type === "error");
     expect(error).toBeDefined();
     expect(JSON.stringify(error)).not.toContain(KEY);
+  });
+});
+
+function tone(length: number): Float32Array {
+  return Float32Array.from({ length }, (_, index) => 0.3 * Math.sin((2 * Math.PI * 200 * index) / 16_000));
+}
+
+describe("agent voice wake phrase", () => {
+  it("does not start when only a cloud model could hear the phrase", async () => {
+    const { host, owner, synthKeys } = harness(
+      async () => ({ status: "found", value: KEY }),
+      () => ({
+        status: "cloud",
+      }),
+    );
+    await expect(host.start("agent-1", owner)).rejects.toThrow(/local dictation model/);
+    expect(synthKeys).toEqual([]);
+    expect(host.size).toBe(0);
+  });
+
+  it("sends no audio to the call until the local model hears hey and the agent's name", async () => {
+    let heard = "what is the time";
+    let checks = 0;
+    const { host, owner, captured } = harness(
+      async () => ({ status: "found", value: KEY }),
+      () => ({
+        status: "local",
+        transcribe: async () => {
+          checks += 1;
+          return heard;
+        },
+      }),
+    );
+    await host.start("agent-1", owner);
+    const say = () => {
+      host.audio({ sessionId: "voice-1", pcm: floatToPcm16(tone(8_000)), sampleRate: 16_000 }, owner.id);
+      host.audio({ sessionId: "voice-1", pcm: floatToPcm16(new Float32Array(32_000)), sampleRate: 16_000 }, owner.id);
+    };
+    say();
+    await expect.poll(() => checks).toBe(1);
+    host.audio({ sessionId: "voice-1", pcm: floatToPcm16(new Float32Array(320)), sampleRate: 16_000 }, owner.id);
+    expect(captured).toEqual([]);
+    heard = "hey nova";
+    say();
+    await expect.poll(() => checks).toBe(2);
+    host.audio({ sessionId: "voice-1", pcm: floatToPcm16(new Float32Array(320)), sampleRate: 16_000 }, owner.id);
+    await expect.poll(() => captured).toEqual([320]);
   });
 });

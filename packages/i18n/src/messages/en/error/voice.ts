@@ -52,6 +52,8 @@ export const messages = defineMessages("error.voice", {
     "OpenBot could not read the saved Cartesia API key. Save it again, then start the call again.",
   "error.voice.agent.remote": "Agent voice works only with agents on this computer.",
   "error.voice.agent.ended": "The voice call ended.",
+  "error.voice.agent.wakeNeedsLocal":
+    "The wake phrase needs a local dictation model, so that OpenBot listens for it on this computer. Choose one in Settings → Voice, or turn the wake phrase off.",
   "error.voice.server.routeOff": "The voice server is not set up for this. Check Settings → Voice.",
   "error.voice.server.keyRefused": "{host} refused the API key.",
   "error.voice.server.invalidAnswer": "{host} did not send an OpenAI-compatible answer.",

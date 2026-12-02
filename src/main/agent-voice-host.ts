@@ -18,6 +18,7 @@ import type {
 } from "../backend/agent/voice-agent/voice-agent-session";
 import { COLBY_VOICE_NAME } from "../backend/agent/voice-agent/voice-controls";
 import type { VoiceKeyLookup } from "../backend/agent/voice-agent/voice-key";
+import { TranscriptWakeEngine, WakeFilter, wakePhrases } from "../backend/agent/voice-agent/wake-filter";
 
 /** The renderer window that owns a call: it sends the microphone and plays the reply. */
 export interface AgentVoiceOwner {
@@ -29,6 +30,7 @@ export type AgentVoiceCall = Pick<VoiceAgentSession, "capture" | "interrupt" | "
 
 export interface AgentVoiceService {
   hasAgent(agentId: string): boolean;
+  agentName?(agentId: string): string | null;
   voiceAgentKey(agentId: string): Promise<VoiceKeyLookup>;
   startVoiceAgentSession(
     agentId: string,
@@ -43,12 +45,22 @@ export interface AgentVoiceHostDependencies {
   openSocket: OpenCartesiaSocket;
   synthesizer?: (apiKey: string, open: OpenCartesiaSocket) => SpeechSynthesizer;
   newId?: () => string;
+  /**
+   * The wake phrase setting. "local" gives a transcriber that runs on this computer: until it hears
+   * "hey <agent>", no audio reaches the call. "cloud" means the phrase is on but only a cloud model
+   * could hear it, so the call does not start.
+   */
+  wake?: () =>
+    | { status: "off" }
+    | { status: "cloud" }
+    | { status: "local"; transcribe(wav: Uint8Array): Promise<string> };
 }
 
 interface Call {
   readonly owner: AgentVoiceOwner;
   readonly session: AgentVoiceCall;
   readonly synthesizer: SpeechSynthesizer;
+  readonly wake: WakeFilter | null;
 }
 
 function keyError(lookup: Exclude<VoiceKeyLookup, { status: "found" }>): Error {
@@ -78,6 +90,8 @@ export class AgentVoiceHost {
     if (!service.hasAgent(agentId)) throw new Error(sourceText("error.voice.agent.remote"));
     const key = await service.voiceAgentKey(agentId);
     if (key.status !== "found") throw keyError(key);
+    const wakeSetting = this.#deps.wake?.() ?? { status: "off" as const };
+    if (wakeSetting.status === "cloud") throw new Error(sourceText("error.voice.agent.wakeNeedsLocal"));
     for (const [sessionId, call] of this.#calls) if (call.owner.id === owner.id) this.stop(sessionId);
     const sessionId = (this.#deps.newId ?? randomUUID)();
     const synthesizer = (this.#deps.synthesizer ?? ((apiKey, open) => new CartesiaSynthesizer({ apiKey, open })))(
@@ -96,10 +110,22 @@ export class AgentVoiceHost {
       },
       stopPlayback: () => send({ type: "flush", sessionId }),
       emit: (event) => {
+        if (event.type !== "error") this.#calls.get(sessionId)?.wake?.keepAwake();
         for (const out of this.#events(sessionId, event)) send(out);
       },
     });
-    this.#calls.set(sessionId, { owner, session, synthesizer });
+    const wake =
+      wakeSetting.status === "local"
+        ? new WakeFilter({
+            engine: new TranscriptWakeEngine(
+              (audio, sampleRate) =>
+                wakeSetting.transcribe(wavFromSamples(resample(audio, sampleRate, MIC_SAMPLE_RATE), MIC_SAMPLE_RATE)),
+              wakePhrases(service.agentName?.(agentId) ?? ""),
+            ),
+            forward: (audio) => session.capture(audio),
+          })
+        : null;
+    this.#calls.set(sessionId, { owner, session, synthesizer, wake });
     send({ type: "step", sessionId, step: "listening" });
     return { sessionId, voice: COLBY_VOICE_NAME };
   }
@@ -107,7 +133,9 @@ export class AgentVoiceHost {
   audio(input: AgentVoiceAudio, ownerId: number): void {
     const call = this.#calls.get(input.sessionId);
     if (!call || call.owner.id !== ownerId) return;
-    call.session.capture(resample(pcm16ToFloat(input.pcm), input.sampleRate, MIC_SAMPLE_RATE));
+    const audio = resample(pcm16ToFloat(input.pcm), input.sampleRate, MIC_SAMPLE_RATE);
+    if (call.wake) void call.wake.push(audio);
+    else call.session.capture(audio);
   }
 
   interrupt(sessionId: string, ownerId: number): void {

@@ -8,6 +8,7 @@ import {
   type SpeechVoice,
 } from "@openbot/contracts/ipc";
 import { isDynamicRecord, isOneOf, isString } from "@openbot/contracts/runtime-values";
+import { WAKE_PHRASE_MAX_LENGTH } from "@openbot/contracts/wake-phrase";
 import * as SecureStore from "expo-secure-store";
 import { create } from "zustand";
 
@@ -63,6 +64,10 @@ interface VoiceSettings {
   turnPauseMs: number;
   gptLive: boolean;
   gptLiveVoice: CodexLiveVoice | null;
+  /** Listen on the phone for a wake phrase in an open agent chat, and start the voice call on it. */
+  wakeWord: boolean;
+  /** The owner's phrase; empty means "hey <agent name>". */
+  wakePhrase: string;
 }
 
 const DEFAULT_SETTINGS: VoiceSettings = {
@@ -75,6 +80,8 @@ const DEFAULT_SETTINGS: VoiceSettings = {
   turnPauseMs: 1_500,
   gptLive: false,
   gptLiveVoice: null,
+  wakeWord: false,
+  wakePhrase: "",
 };
 
 const SETTINGS_KEY = "openbot.mobile.voice-settings.v1";
@@ -112,6 +119,8 @@ function decodeSettings(raw: string | null): VoiceSettings {
         : DEFAULT_SETTINGS.turnPauseMs,
     gptLive: value.gptLive === true,
     gptLiveVoice: isCodexLiveVoice(value.gptLiveVoice) ? value.gptLiveVoice : null,
+    wakeWord: value.wakeWord === true,
+    wakePhrase: isString(value.wakePhrase) ? value.wakePhrase.slice(0, WAKE_PHRASE_MAX_LENGTH) : "",
   };
 }
 
@@ -140,6 +149,8 @@ export async function saveVoiceSettings(change: Partial<VoiceSettings>): Promise
     turnPauseMs,
     gptLive,
     gptLiveVoice,
+    wakeWord,
+    wakePhrase,
   } = {
     ...useVoiceSettings.getState(),
     ...change,
@@ -154,6 +165,8 @@ export async function saveVoiceSettings(change: Partial<VoiceSettings>): Promise
     turnPauseMs,
     gptLive,
     gptLiveVoice,
+    wakeWord,
+    wakePhrase: wakePhrase.slice(0, WAKE_PHRASE_MAX_LENGTH),
   };
   useVoiceSettings.setState(settings);
   await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(settings));

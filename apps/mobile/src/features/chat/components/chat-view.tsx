@@ -48,6 +48,7 @@ import {
 import { answerlessTurnSummaries, chatTurnSummaries, type TurnStepsSummary } from "@/features/chat/model/turn-thinking";
 import { useChatBackgroundColor } from "@/features/settings/model/chat-background";
 import { useChatRowShown, useThinkingDisplayPreference } from "@/features/settings/model/chat-details";
+import { useWakeWord } from "@/features/voice/components/use-wake-word";
 import { liveVoiceWebRtc } from "@/features/voice/model/live-voice-webrtc";
 import { replyVoiceReady } from "@/features/voice/model/reply-voice";
 import { speechNative } from "@/features/voice/model/speech-native";
@@ -706,6 +707,18 @@ export function ChatView({
     if (!isFocused || !writable) return;
     beginVoiceCall({ kind: target.kind, serverId: target.serverId, id: target.id }, usesGptLive ? "gpt" : "phone");
   }, [isFocused, writable, target.kind, target.serverId, target.id, usesGptLive]);
+  useWakeWord({
+    active:
+      isFocused &&
+      writable &&
+      call === null &&
+      target.kind === "agent" &&
+      (gptLiveAvailable || phoneLiveAvailable) &&
+      !dictation.active &&
+      dictation.phase === "idle",
+    agentName: target.name,
+    onWake: startCall,
+  });
   const live = useMemo(
     (): LiveConversation =>
       call ?? {

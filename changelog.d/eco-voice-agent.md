@@ -5,6 +5,8 @@
   CARTESIA_API_KEY, then press the voice button in the chat. You can cut in at any time.
 - Owner rules in approval-rules.json in the OpenBot data folder can let one kind of write step run
   without a card, on a person's own request. Destructive and person-only steps still ask each time.
+- Turn on Wake phrase under Agent voice in Settings → Voice so that the call hears you only after you
+  say hey and the agent's name. A local dictation model listens for it on this computer.
 
 ### Security
 

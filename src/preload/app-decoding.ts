@@ -665,6 +665,7 @@ export function decodeSpeechSettings(value: unknown): SpeechSettings {
     codexLiveVoice,
     turnPauseMs,
     ...(settings.agentVoice === true ? { agentVoice: true } : {}),
+    ...(settings.agentVoiceWake === true ? { agentVoiceWake: true } : {}),
   };
 }
 

@@ -1,9 +1,10 @@
 import { type CodexLiveVoice, cloudSpeechModel, SPEECH_SPEEDS, type SpeechVoice } from "@openbot/contracts/ipc";
 import { shortVoiceServerModel, voiceServerHost } from "@openbot/contracts/voice-server";
+import { WAKE_PHRASE_MAX_LENGTH } from "@openbot/contracts/wake-phrase";
 import type { MobileTextKey, MobileTranslate } from "@openbot/i18n/mobile";
 import { isRunningInExpoGo } from "expo";
 import { router } from "expo-router";
-import { Button, Typography } from "heroui-native";
+import { Button, Input, Typography } from "heroui-native";
 import Check from "lucide-react-native/icons/check";
 import { useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
@@ -609,6 +610,52 @@ function ElevenLabsModelSection({ onChange, onError }: { onChange: () => void; o
   );
 }
 
+function WakeWordSection({ onError }: { onError: (message: string) => void }) {
+  const { t } = useText();
+  const { theme } = useUniwind();
+  const ready = useVoiceSettings((state) => state.ready);
+  const enabled = useVoiceSettings((state) => state.wakeWord);
+  const saved = useVoiceSettings((state) => state.wakePhrase);
+  const [phrase, setPhrase] = useState(saved);
+  useEffect(() => setPhrase(saved), [saved]);
+  const save = (change: { wakeWord?: boolean; wakePhrase?: string }) =>
+    void saveVoiceSettings(change).catch(() => onError(t("mobile.settings.saveFailed")));
+  return (
+    <SettingsSection footer={t("mobile.settings.voice.wakeWord.footer")}>
+      <SettingsRow>
+        <SettingsSwitch
+          value={enabled}
+          disabled={!ready}
+          label={t("mobile.settings.voice.wakeWord.title")}
+          dark={theme === "dark"}
+          onValueChange={(wakeWord) => save({ wakeWord })}
+        />
+      </SettingsRow>
+      {enabled ? (
+        <SettingsRow>
+          <Input
+            accessibilityLabel={t("mobile.settings.voice.wakeWord.phrase")}
+            placeholder={t("mobile.settings.voice.wakeWord.placeholder")}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={WAKE_PHRASE_MAX_LENGTH}
+            value={phrase}
+            editable={ready}
+            returnKeyType="done"
+            onChangeText={setPhrase}
+            onBlur={() => {
+              if (phrase !== saved) save({ wakePhrase: phrase.trim() });
+            }}
+            onSubmitEditing={() => {
+              if (phrase !== saved) save({ wakePhrase: phrase.trim() });
+            }}
+          />
+        </SettingsRow>
+      ) : null}
+    </SettingsSection>
+  );
+}
+
 function GptLiveSection({ onError }: { onError: (message: string) => void }) {
   const { t } = useText();
   const { theme } = useUniwind();
@@ -710,6 +757,7 @@ export function VoiceSettingsScreen() {
         {speaking}
         <DictationLanguageSection />
         <TurnPauseSection onError={showError} />
+        <WakeWordSection onError={showError} />
         {gptLive}
       </SettingsContent>
     );
@@ -739,6 +787,7 @@ export function VoiceSettingsScreen() {
           ) : null}
           <VoiceServerSection />
           <TurnPauseSection onError={showError} />
+          <WakeWordSection onError={showError} />
         </>
       ) : tab === "speaking" ? (
         speaking

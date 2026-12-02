@@ -46,6 +46,7 @@ export class SpeechPreferenceStore {
                   ? parsed.turnPauseMs
                   : DEFAULT_SPEECH_SETTINGS.turnPauseMs,
                 ...(parsed.agentVoice === true ? { agentVoice: true } : {}),
+                ...(parsed.agentVoiceWake === true ? { agentVoiceWake: true } : {}),
               }
             : null,
         ),
@@ -73,6 +74,7 @@ export class SpeechPreferenceStore {
       codexLiveVoice: input.codexLiveVoice,
       turnPauseMs: input.turnPauseMs,
       ...(input.agentVoice === true ? { agentVoice: true } : {}),
+      ...(input.agentVoiceWake === true ? { agentVoiceWake: true } : {}),
     };
     yield* this.#writes.withPermit(
       Effect.uninterruptible(

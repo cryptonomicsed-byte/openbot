@@ -253,6 +253,10 @@ export function createSettingsVoiceStore(active: () => boolean) {
     void saveSpeech({ agentVoice });
   }
 
+  function setAgentVoiceWake(agentVoiceWake: boolean): void {
+    void saveSpeech({ agentVoiceWake });
+  }
+
   function setCodexLiveVoice(codexLiveVoice: CodexLiveVoice | null): void {
     void saveSpeech({ codexLiveVoice });
   }
@@ -359,6 +363,7 @@ export function createSettingsVoiceStore(active: () => boolean) {
     setCodexLive,
     setCodexLiveVoice,
     setAgentVoice,
+    setAgentVoiceWake,
     setTurnPause,
     setSpeechVoice: (voice: SpeechVoice) =>
       void saveSpeech({ voice }).then((saved) =>

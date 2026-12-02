@@ -734,6 +734,9 @@ export const messages = defineMessages("settings", {
   "settings.voice.speech.agentVoice.title": "Agent voice (Cartesia)",
   "settings.voice.speech.agentVoice.description":
     "Voice conversations use the agent's own model to answer and Cartesia to speak, sentence by sentence, and you can cut in at any time. Needs a saved CARTESIA_API_KEY. Your voice is transcribed with your dictation model; the reply text goes to Cartesia.",
+  "settings.voice.speech.agentVoiceWake.title": "Wake phrase",
+  "settings.voice.speech.agentVoiceWake.description":
+    "The call hears you only after you say hey and the agent's name. Your dictation model listens for it on this computer, so this needs a local dictation model.",
   "settings.voice.speech.speed.title": "Speed",
   "settings.voice.speech.voice.title": "Voice",
   "settings.voice.speech.voice.female": "Female voice {number}",

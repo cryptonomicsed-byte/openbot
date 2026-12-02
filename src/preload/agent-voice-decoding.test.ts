@@ -61,5 +61,7 @@ describe("agent voice payloads from the main process", () => {
     expect(decodeSpeechSettings({ ...SPEECH, agentVoice: true }).agentVoice).toBe(true);
     expect("agentVoice" in decodeSpeechSettings({ ...SPEECH, agentVoice: "yes" })).toBe(false);
     expect("agentVoice" in decodeSpeechSettings(SPEECH)).toBe(false);
+    expect(decodeSpeechSettings({ ...SPEECH, agentVoiceWake: true }).agentVoiceWake).toBe(true);
+    expect("agentVoiceWake" in decodeSpeechSettings({ ...SPEECH, agentVoiceWake: 1 })).toBe(false);
   });
 });

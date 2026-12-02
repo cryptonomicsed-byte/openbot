@@ -144,7 +144,8 @@ export function parseSpeechSettings(input: unknown): SpeechSettings {
     typeof input.codexLive !== "boolean" ||
     !(input.codexLiveVoice === null || isCodexLiveVoice(input.codexLiveVoice)) ||
     !isVoiceTurnPause(input.turnPauseMs) ||
-    !(input.agentVoice === undefined || typeof input.agentVoice === "boolean")
+    !(input.agentVoice === undefined || typeof input.agentVoice === "boolean") ||
+    !(input.agentVoiceWake === undefined || typeof input.agentVoiceWake === "boolean")
   ) {
     throw new Error("Speech settings need a known model, voice, speed and pause.");
   }
@@ -159,6 +160,7 @@ export function parseSpeechSettings(input: unknown): SpeechSettings {
     codexLiveVoice: input.codexLiveVoice,
     turnPauseMs: input.turnPauseMs,
     ...(input.agentVoice === true ? { agentVoice: true } : {}),
+    ...(input.agentVoiceWake === true ? { agentVoiceWake: true } : {}),
   };
 }
 

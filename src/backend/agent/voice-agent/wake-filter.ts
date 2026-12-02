@@ -1,10 +1,8 @@
+import { matchWakePhrase, type WakeDetection, wakePhrases } from "@openbot/contracts/wake-phrase";
 import { TurnDetector, type TurnDetectorOptions } from "./barge-in";
 import { MIC_SAMPLE_RATE } from "./pcm";
 
-export interface WakeDetection {
-  readonly woke: boolean;
-  readonly remainder: string;
-}
+export { matchWakePhrase, type WakeDetection, wakePhrases };
 
 export interface WakeEngine {
   readonly name: string;
@@ -13,45 +11,6 @@ export interface WakeEngine {
 }
 
 export type LocalTranscribe = (audio: Float32Array, sampleRate: number) => Promise<string>;
-
-const normalize = (text: string) =>
-  text
-    .toLocaleLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/gu, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-
-function editDistance(left: string, right: string): number {
-  const row = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= left.length; i++) {
-    let diagonal = row[0] ?? 0;
-    row[0] = i;
-    for (let j = 1; j <= right.length; j++) {
-      const above = row[j] ?? 0;
-      row[j] = Math.min(above + 1, (row[j - 1] ?? 0) + 1, diagonal + (left[i - 1] === right[j - 1] ? 0 : 1));
-      diagonal = above;
-    }
-  }
-  return row[right.length] ?? 0;
-}
-
-export function matchWakePhrase(transcript: string, phrases: readonly string[]): WakeDetection {
-  const words = normalize(transcript).split(" ").filter(Boolean);
-  for (const phrase of phrases) {
-    const target = normalize(phrase).split(" ").filter(Boolean);
-    if (target.length === 0) continue;
-    const limit = Math.max(0, Math.min(words.length - target.length, 3));
-    for (let start = 0; start <= limit; start++) {
-      const heard = words.slice(start, start + target.length).join(" ");
-      const wanted = target.join(" ");
-      const tolerance = Math.max(1, Math.ceil(wanted.length / 4));
-      if (heard.length > 0 && editDistance(heard, wanted) <= tolerance)
-        return { woke: true, remainder: words.slice(start + target.length).join(" ") };
-    }
-  }
-  return { woke: false, remainder: "" };
-}
 
 export class TranscriptWakeEngine implements WakeEngine {
   readonly name = "local-transcript";
@@ -67,11 +26,6 @@ export class TranscriptWakeEngine implements WakeEngine {
   async detect(audio: Float32Array, sampleRate: number): Promise<WakeDetection> {
     return matchWakePhrase(await this.#transcribe(audio, sampleRate), this.#phrases);
   }
-}
-
-export function wakePhrases(agentName: string): string[] {
-  const name = agentName.trim();
-  return name ? [`hey ${name}`, `ok ${name}`, name] : ["hey openbot"];
 }
 
 export interface WakeFilterOptions {

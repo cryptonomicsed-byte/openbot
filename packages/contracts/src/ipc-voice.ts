@@ -512,6 +512,8 @@ export interface SpeechSettings {
   turnPauseMs: VoiceTurnPause;
   /** Talk with the agent itself: its own model reasons, Cartesia speaks. */
   agentVoice?: boolean;
+  /** Agent voice: send speech to the call only after the wake phrase, heard by the local dictation model. */
+  agentVoiceWake?: boolean;
 }
 
 export const DEFAULT_SPEECH_SETTINGS: SpeechSettings = {
