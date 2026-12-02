@@ -34,6 +34,7 @@ import { DATA_TOOL_DEFINITIONS } from "./agent/data-tools";
 import { deleteAgentToolSchema } from "./agent/delete-agent-tool";
 import { HISTORY_TOOL_DEFINITIONS } from "./agent/history-tools";
 import { readImageToolShape } from "./agent/image-reader";
+import { RUN_WITH_KEYS_DESCRIPTION, RUN_WITH_KEYS_TOOL, runWithKeysToolSchema } from "./agent/key-runner";
 import {
   libraryFolderArgument,
   listLibraryFoldersToolSchema,
@@ -58,7 +59,14 @@ import {
 } from "./agent/sidebar-tools";
 import { LOCAL_SKILL_TOOL_DEFINITIONS } from "./agent/skill-tools";
 import { readVideoToolShape } from "./agent/video-reader";
+import { VOICE_SET_DESCRIPTION, VOICE_SET_TOOL, voiceSetToolSchema } from "./agent/voice-agent/voice-controls";
 import { CREATE_WEBHOOK_ROUTINE_TOOL, UPDATE_WEBHOOK_ROUTINE_TOOL } from "./agent/webhook-routine-tool";
+import {
+  WORKSPACE_GIT_DESCRIPTION,
+  WORKSPACE_SHELL_DESCRIPTION,
+  workspaceGitToolSchema,
+  workspaceShellToolSchema,
+} from "./agent/workspace-tools";
 import {
   CLOSE_TASK_TOOL,
   closeTaskToolSchema,
@@ -521,6 +529,21 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
     shape: appActionCallToolSchema.shape,
   },
   {
+    name: "workspace_shell",
+    description: WORKSPACE_SHELL_DESCRIPTION,
+    shape: workspaceShellToolSchema.shape,
+  },
+  {
+    name: "workspace_git",
+    description: WORKSPACE_GIT_DESCRIPTION,
+    shape: workspaceGitToolSchema.shape,
+  },
+  {
+    name: VOICE_SET_TOOL,
+    description: VOICE_SET_DESCRIPTION,
+    shape: voiceSetToolSchema.shape,
+  },
+  {
     name: "delete_agent",
     description:
       "Delete other local agents with their chats and files when the user asks. The owner approves each call on a card; it cannot be undone. A busy agent cannot be deleted. The result gives ok or the error for each agent.",
@@ -756,8 +779,8 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
     name: "request_api_key",
     description: [
       "Ask the user for an API key, token or password that your task needs, and wait. The user enters it in a secure form; OpenBot saves it outside your workspace, for all agents or only you; you never get the value.",
-      'Result JSON: {"status":"saved","name","path"}; {"status":"skipped"} when the user closed the form; or {"status":"expired"} when the turn ended first.',
-      "Read the key from the file in your command, and quote the path, which can hold spaces: OPENAI_API_KEY=\"$(cat '<path>')\" python script.py. Never print, log or copy the value, or write it into the workspace.",
+      'Result JSON: {"status":"saved","name"}; {"status":"skipped"} when the user closed the form; or {"status":"expired"} when the turn ended first.',
+      "Run a command that needs it with run_with_keys and the key name; you never read the value. Never print, log or copy a key, or write it into the workspace.",
       "Call list_api_keys first: do not ask again for a saved key. A new answer replaces the saved key. Only the server owner or an admin can answer. Not in an external chat.",
     ].join(" "),
     shape: requestApiKeyToolSchema.shape,
@@ -769,17 +792,22 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
     shape: requestLocationToolSchema.shape,
   },
   {
+    name: RUN_WITH_KEYS_TOOL,
+    description: RUN_WITH_KEYS_DESCRIPTION,
+    shape: runWithKeysToolSchema.shape,
+  },
+  {
     name: "list_api_keys",
     description:
-      'List the API keys you can use, from request_api_key or the Vault ("source":"vault"): the name and the file path of each. Values are never shown.',
+      'List the names of the API keys you can use, from request_api_key or the Vault ("source":"vault"). Use them with run_with_keys. Values are never shown.',
     shape: {},
   },
   {
     name: "save_api_key",
     description: [
-      "Save a key, token or password that you have, such as one the user pasted, in the OpenBot Vault for every agent; list_api_keys gives its path.",
+      "Save a key, token or password that you have, such as one the user pasted, in the OpenBot Vault for every agent; use it with run_with_keys.",
       "It replaces a Vault key with this name and deletes your own key with this name.",
-      'Returns {"status":"added"|"updated","name","path"}, never the key. Do not repeat the key. Only for a request of a person in your OpenBot chat.',
+      'Returns {"status":"added"|"updated","name"}, never the key. Do not repeat the key. Only for a request of a person in your OpenBot chat.',
     ].join(" "),
     shape: saveApiKeyToolSchema.shape,
   },

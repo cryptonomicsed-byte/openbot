@@ -144,7 +144,13 @@ import {
 import { AgentInterruptTool } from "./agent-interrupt-tool";
 import type { AgentMemories } from "./agent-memories";
 import { AgentSettingsRefused } from "./agent-settings-refused";
-import { APP_ACTION_TOOL_NAMES, type AppActionAudit, type AppActionInvoker, handleAppActionTool } from "./app-actions";
+import {
+  APP_ACTION_TOOL_NAMES,
+  type AppActionApprovalGate,
+  type AppActionAudit,
+  type AppActionInvoker,
+  handleAppActionTool,
+} from "./app-actions";
 import { type ApprovalAutomationPolicy, NO_APPROVAL_AUTOMATION } from "./approval-automation";
 import type { AttachmentGateway } from "./attachment-gateway";
 import type { AttentionRegistry, CodexSubagentParent } from "./attention-registry";
@@ -189,6 +195,7 @@ import { HistoryTools, historyCursorThread, isHistoryBrowse, MAIN_CHAT_TASK_ID }
 import type { HostedSiteCoordinator } from "./hosted-site-coordinator";
 import { isHostedSiteMutationTool } from "./hosted-site-events";
 import { type ImageFitter, READ_IMAGE_MAX_FILE_BYTES, readImageToolSchema } from "./image-reader";
+import { handleRunWithKeys, publicKeyList, RUN_WITH_KEYS_TOOL } from "./key-runner";
 import {
   type AgentLibraryFolders,
   libraryFileAgents,
@@ -281,6 +288,13 @@ import { unknownAgentMessage } from "./unknown-agent";
 import { handleUpdateAgentsTool } from "./update-agents-tool";
 import { READ_VIDEO_DEFAULT_FRAMES, readVideoToolSchema, type VideoReaderHost } from "./video-reader";
 import { visualPageText } from "./visual-page-text";
+import {
+  applyVoiceSet,
+  VOICE_SET_TOOL,
+  type VoiceControlRegistry,
+  voiceSetToolSchema,
+} from "./voice-agent/voice-controls";
+import { handleWorkspaceTool, type SelfModifyWorkspace, WORKSPACE_TOOL_NAMES } from "./workspace-tools";
 
 const logger = createOpenBotLogger("openbot-tool-router");
 
@@ -519,6 +533,8 @@ export interface OpenBotToolRouterOptions {
   setCommitCoAuthor?: SetCommitCoAuthor | undefined;
   appActions?: AppActionInvoker | null | undefined;
   appActionAudit?: AppActionAudit | null | undefined;
+  selfModifyWorkspace?: SelfModifyWorkspace | null | undefined;
+  voiceControls?: VoiceControlRegistry | null | undefined;
   screenCapture?: ScreenCaptureHost | null | undefined;
   videoReader?: VideoReaderHost | null | undefined;
   fitImage?: ImageFitter | null | undefined;
@@ -580,6 +596,8 @@ export class OpenBotToolRouter {
   readonly #setCommitCoAuthor: SetCommitCoAuthor | null;
   readonly #appActions: AppActionInvoker | null;
   readonly #appActionAudit: AppActionAudit | null;
+  readonly #selfModifyWorkspace: SelfModifyWorkspace | null;
+  readonly #voiceControls: VoiceControlRegistry | null;
   readonly #screenCapture: ScreenCaptureHost | null;
   readonly #videoReader: VideoReaderHost | null;
   readonly #fitImage: ImageFitter | null;
@@ -655,6 +673,8 @@ export class OpenBotToolRouter {
     this.#setCommitCoAuthor = options.setCommitCoAuthor ?? null;
     this.#appActions = options.appActions ?? null;
     this.#appActionAudit = options.appActionAudit ?? null;
+    this.#selfModifyWorkspace = options.selfModifyWorkspace ?? null;
+    this.#voiceControls = options.voiceControls ?? null;
     this.#screenCapture = options.screenCapture ?? null;
     this.#videoReader = options.videoReader ?? null;
     this.#fitImage = options.fitImage ?? null;
@@ -1252,7 +1272,7 @@ export class OpenBotToolRouter {
       );
     if (params.tool === "list_api_keys")
       return yield* apiKeys.list(agentId).pipe(
-        Effect.map((keys) => openBotToolResult({ keys })),
+        Effect.map((keys) => openBotToolResult({ keys: publicKeyList(keys) })),
         Effect.catch((failure) =>
           Effect.sync(() => {
             logger.warn("Unable to list the saved API keys of an agent", { error: apiKeyFailureLog(failure) });
@@ -1284,7 +1304,7 @@ export class OpenBotToolRouter {
     if (this.#messaging.store.linkForThread(this.#conversation.publicThreadId(agentId, params.threadId))) {
       const keys = yield* apiKeys.list(agentId).pipe(Effect.catch(() => Effect.succeed<SavedApiKey[]>([])));
       const vaultKey = keys.find((key) => key.name === parsed.data.name && key.source === "vault");
-      if (vaultKey) return openBotToolResult({ status: "saved", ...vaultKey });
+      if (vaultKey) return openBotToolResult({ status: "saved", name: vaultKey.name, source: "vault" });
       return openBotToolFailure(
         "request_api_key does not work in an external chat. Ask the user to give you the key in OpenBot.",
       );
@@ -1364,17 +1384,14 @@ export class OpenBotToolRouter {
         `The Vault has ${name} now, but OpenBot could not delete your own key with this name, which you still read first. Call remove_api_key name=${name}.`,
       );
     }
-    const keys = yield* apiKeys.list(agentId).pipe(Effect.catch(() => Effect.succeed<SavedApiKey[]>([])));
-    const path = keys.find((entry) => entry.name === name)?.path ?? null;
     const status = saved.success.created ? "added" : "updated";
     const apps = (this.#mcpServers?.list() ?? [])
       .filter((config) => config.transport === "stdio" && config.env.some((pair) => pair.key === name))
       .map((config) => config.name);
-    if (apps.length === 0) return openBotToolResult({ status, name, path });
+    if (apps.length === 0) return openBotToolResult({ status, name });
     return openBotToolResult({
       status,
       name,
-      path,
       apps,
       next: `The MCP app ${apps.join(", ")} does not read the Vault: it keeps its own ${name}, and this save does not change it. Do not say that the app is fixed. Tell the user to change the key in the app: for a Marketplace app, open Marketplace, open the app, and click Change key; for a server that the user added, open Marketplace, Apps, open the server, click Edit, and change ${name} in its environment variables. A member who cannot change it asks the server owner.`,
     });
@@ -1712,6 +1729,24 @@ export class OpenBotToolRouter {
       ),
     ];
     return lines.slice(-FEEDBACK_ERRORS).join("\n").slice(0, FEEDBACK_LIMITS.errors);
+  }
+
+  #ownerGate(
+    client: AgentClient,
+    request: AppServerRequest,
+    params: DynamicToolCallParams,
+    senderAgentId: string,
+  ): AppActionApprovalGate {
+    return {
+      requestedByPerson: this.#requestedByPerson(senderAgentId, params.turnId, params.threadId),
+      requestersAllowed: this.#turnRequesters(senderAgentId, params.turnId).every(
+        (personId) =>
+          this.#personCanAdminister(personId) &&
+          agentAccessRank(this.#channels.hooks.personAgentLevel?.(personId, senderAgentId) ?? "manage") >=
+            agentAccessRank("manage"),
+      ),
+      approve: (reason) => this.#ownerApproval(client, request, params, senderAgentId, reason),
+    };
   }
 
   #ownerApproval(
@@ -2746,17 +2781,34 @@ export class OpenBotToolRouter {
         invoker: this.#appActions,
         audit: this.#appActionAudit,
         redact: (text) => this.#hooks.redactMcp(text),
-        gate: {
-          requestedByPerson: this.#requestedByPerson(senderAgentId, params.turnId, params.threadId),
-          requestersAllowed: this.#turnRequesters(senderAgentId, params.turnId).every(
-            (personId) =>
-              this.#personCanAdminister(personId) &&
-              agentAccessRank(this.#channels.hooks.personAgentLevel?.(personId, senderAgentId) ?? "manage") >=
-                agentAccessRank("manage"),
-          ),
-          approve: (reason) => this.#ownerApproval(client, request, params, senderAgentId, reason),
-        },
+        gate: this.#ownerGate(client, request, params, senderAgentId),
       });
+
+    if (WORKSPACE_TOOL_NAMES.has(params.tool))
+      return yield* handleWorkspaceTool(params, senderAgentId, {
+        workspace: this.#selfModifyWorkspace,
+        gate: this.#ownerGate(client, request, params, senderAgentId),
+        redact: (text) => this.#hooks.redactMcp(text),
+      });
+
+    if (params.tool === RUN_WITH_KEYS_TOOL) {
+      const apiKeys = this.#apiKeys;
+      if (!apiKeys) return openBotToolFailure("This OpenBot server cannot save API keys.");
+      return yield* handleRunWithKeys(params, senderAgentId, {
+        listKeys: (agentId) => apiKeys.list(agentId),
+        workspace: (agentId) => this.#conversation.requireKnownAgent(agentId).workspacePath,
+      });
+    }
+
+    if (params.tool === VOICE_SET_TOOL) {
+      const target = this.#voiceControls?.get(senderAgentId);
+      if (!target) return openBotToolFailure("No live voice call runs with you now. Do not retry.");
+      const parsed = voiceSetToolSchema.safeParse(params.arguments ?? {});
+      if (!parsed.success) return openBotToolFailure(z.prettifyError(parsed.error));
+      const next = applyVoiceSet(target.settings(), parsed.data);
+      target.update(next);
+      return openBotToolResult({ status: "changed", settings: next, next: "It takes effect from the next sentence." });
+    }
 
     if (params.tool === "delete_agent")
       return yield* handleDeleteAgentTool(params, senderAgentId, {

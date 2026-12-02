@@ -82,6 +82,7 @@ import { toHostedSiteOperationFailed } from "../backend/agent/hosted-site-coordi
 import { toMcpGatewayFailed } from "../backend/agent/mcp-gateway";
 import { ProviderAccountStore } from "../backend/agent/provider-account-store";
 import { toToolOperationFailed } from "../backend/agent/tool-operation";
+import { loadSelfModifyWorkspace } from "../backend/agent/workspace-tools";
 import { AgentApiKeys } from "../backend/agent-api-keys";
 import { AgentDatabaseSupervisor } from "../backend/agent-data/agent-database-supervisor";
 import { AgentTables } from "../backend/agent-data/agent-tables";
@@ -2251,6 +2252,7 @@ export async function createApplicationServices({
     agents: () => service.listAgents(),
   });
   let hostedStorageGb: number | null = null;
+  const selfModifyWorkspace = await loadSelfModifyWorkspace(app.getPath("userData"));
   const service: AgentService = new AgentService({
     store,
     mailbox,
@@ -2266,6 +2268,7 @@ export async function createApplicationServices({
     setCommitCoAuthor: (enabled) => agentDefaultsSettings.update({ commitCoAuthor: enabled }),
     appActions: { callable: hasInProcessIpcHandler, invoke: invokeIpcInProcess },
     appActionAudit: new JsonlAppActionAudit(join(app.getPath("userData"), APP_ACTION_AUDIT_FILE)),
+    selfModifyWorkspace,
     clearPictureBackground: (bytes) => {
       const picture = nativeImage.createFromBuffer(Buffer.from(bytes));
       if (picture.isEmpty()) return null;

@@ -342,6 +342,9 @@ import { type AgentBrowserHost, FAILOVER_CAUSES, isStreamingDelta, TurnLifecycle
 import { sideSessionUsageObserver, workflowUsageObserver } from "./agent/usage-collection";
 import { toUsageReadFailed, UsageLimitGate, type UsageLimitKey } from "./agent/usage-limit-gate";
 import type { VideoReaderHost } from "./agent/video-reader";
+import { AgentReasoningBridge } from "./agent/voice-agent/agent-reasoning";
+import { VoiceAgentSession, type VoiceAgentSessionOptions } from "./agent/voice-agent/voice-agent-session";
+import { VoiceControlRegistry } from "./agent/voice-agent/voice-controls";
 import { WarmGenerations } from "./agent/warm-generations";
 import { removeWebhookSecretKey, type WebhookRoutineWriter } from "./agent/webhook-routine-tool";
 import {
@@ -350,6 +353,7 @@ import {
   workflowMediaError,
 } from "./agent/workflow-generation-error";
 import { confinedWritesAllowed, effectiveAgentFolders } from "./agent/workspace-sandbox";
+import type { SelfModifyWorkspace } from "./agent/workspace-tools";
 import type { AgentApiKeys } from "./agent-api-keys";
 import { type AgentClient, type AgentProvider, fixedContextCompaction } from "./agent-client";
 import type { AgentTables } from "./agent-data/agent-tables";
@@ -481,6 +485,7 @@ export interface AgentServiceOptions {
   setCommitCoAuthor?: SetCommitCoAuthor | undefined;
   appActions?: AppActionInvoker | null;
   appActionAudit?: AppActionAudit | null;
+  selfModifyWorkspace?: SelfModifyWorkspace | null;
   clearPictureBackground?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   screenCapture?: ScreenCaptureHost | null;
   videoReader?: VideoReaderHost | null;
@@ -646,6 +651,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   readonly #drain: DrainScheduler;
   readonly #sessionSettings: SessionSettings;
   readonly #liveVoice: LiveVoice;
+  readonly #voiceControls = new VoiceControlRegistry();
+  readonly #voiceReasoning: AgentReasoningBridge;
   readonly #liveVoiceRelayed = new Map<string, LiveVoiceRelayed>();
   readonly #fromChrome = new Set<string>();
   readonly #queue: QueueControls;
@@ -2165,6 +2172,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         taskFailed: (taskId, message) => this.#tasks.failed(taskId, this.#mcp.redact(message)),
       },
     });
+    this.#voiceReasoning = new AgentReasoningBridge({
+      label: (agentId) => this.#store.get(agentId)?.provider ?? "agent",
+      threadId: (agentId) => this.#store.get(agentId)?.threadId ?? null,
+      noteVoiceTurn: (agentId, threadId, note) => this.#turn.noteVoiceTurn(agentId, threadId, note),
+      send: (agentId, text) =>
+        Effect.runPromise(
+          this.#sendUserMessage({ agentId, text }, undefined, undefined).pipe(
+            Effect.flatMap((receipt) => {
+              const deliveryId = receipt.deliveries[0]?.id;
+              return deliveryId
+                ? Effect.succeed(deliveryId)
+                : Effect.fail(new Error(sourceText("error.voice.live.disconnected")));
+            }),
+          ),
+        ),
+      turn: (deliveryId) => this.#mailbox.getDelivery(deliveryId)?.delivery.turnId ?? null,
+      answer: (agentId, threadId, turnId) =>
+        this.#store.get(agentId)?.threadId === threadId ? this.#turnAnswer(agentId, turnId) : null,
+      interrupt: (agentId, turnId) => Effect.runFork(this.interrupt(agentId, turnId).pipe(Effect.ignore)),
+    });
     this.#removal = new AgentRemoval({
       store,
       mailbox,
@@ -2267,6 +2294,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(options.setCommitCoAuthor === undefined ? {} : { setCommitCoAuthor: options.setCommitCoAuthor }),
       ...(options.appActions === undefined ? {} : { appActions: options.appActions }),
       ...(options.appActionAudit === undefined ? {} : { appActionAudit: options.appActionAudit }),
+      ...(options.selfModifyWorkspace === undefined ? {} : { selfModifyWorkspace: options.selfModifyWorkspace }),
+      voiceControls: this.#voiceControls,
       ...(options.screenCapture === undefined ? {} : { screenCapture: options.screenCapture }),
       ...(options.videoReader === undefined ? {} : { videoReader: options.videoReader }),
       ...(options.avatarDecoder === undefined ? {} : { avatarDecoder: options.avatarDecoder }),
@@ -6618,6 +6647,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       );
   }
 
+  startVoiceAgentSession(
+    agentId: string,
+    transport: Omit<VoiceAgentSessionOptions, "agentId" | "reasoning" | "controls">,
+  ): VoiceAgentSession {
+    return new VoiceAgentSession({
+      ...transport,
+      agentId,
+      reasoning: this.#voiceReasoning.layer(agentId),
+      controls: this.#voiceControls,
+    });
+  }
+
   stopLiveVoice(sessionId: string, memberId: string | null = null): Effect.Effect<void> {
     return this.#liveVoice.stop(sessionId, memberId);
   }
@@ -8098,6 +8139,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     recordAgentRestartActivity(event);
     if (event.type === "usage-changed") for (const provider of AGENT_PROVIDERS) this.#refreshPoolInUse(provider);
     this.#liveVoice?.observe(event);
+    this.#voiceReasoning?.observe(event);
     if (event.type === "turn-started") this.#steerAfterTurnStart(event.agentId, event.threadId);
     if (this.channels?.event(event) || this.messaging?.event(event, this.#scope) || this.#tasks?.event(event)) return;
     this.emit("event", event, memberId);

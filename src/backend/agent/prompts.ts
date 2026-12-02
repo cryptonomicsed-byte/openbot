@@ -564,7 +564,6 @@ export function apiKeyPromptResult(blockId: string, saved: SavedApiKey | null): 
         status: "saved",
         blockId,
         name: saved.name,
-        path: saved.path,
         ...(saved.source ? { source: saved.source } : {}),
       }
     : { status: "skipped", blockId };
