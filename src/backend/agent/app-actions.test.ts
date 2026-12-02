@@ -11,15 +11,18 @@ import { OPENBOT_TOOL_DEFINITIONS } from "../openbot-tools";
 import type { DynamicToolCallParams } from "../protocol";
 import {
   APP_ACTIONS,
+  type AppActionApprovalGate,
   type AppActionAuditEntry,
   type AppActionInvoker,
   findAppAction,
   handleAppActionTool,
   JsonlAppActionAudit,
+  PERSON_ONLY_ACTIONS,
   PERSON_ONLY_GROUPS,
   READ_ACTIONS,
   summarizeArgs,
 } from "./app-actions";
+import type { ToolApprovalDecision } from "./attention-registry";
 import { BUILTIN_TOOL_CATALOG } from "./tool-catalog";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -30,6 +33,12 @@ function requestIds(): string[] {
       .filter(([, endpoint]) => endpoint.kind === "request")
       .map(([key]) => `${group}.${key}`),
   );
+}
+
+function channelOf(id: string): string {
+  const action = findAppAction(id);
+  if (!action) throw new Error(`${id} is missing.`);
+  return action.channel;
 }
 
 function call(tool: string, args: unknown): DynamicToolCallParams {
@@ -121,7 +130,7 @@ describe("app action registry", () => {
 describe("app_action_call", () => {
   it("refuses a non-read action, does not run it, and logs the refusal", async () => {
     const audit = new MemoryAudit();
-    const invoker = new FakeInvoker(new Map([["agent:delete", "null"]]));
+    const invoker = new FakeInvoker(new Map([[channelOf("agent.deleteAgent"), "null"]]));
     const response = await run(
       call("app_action_call", { action: "agent.deleteAgent", payload: "agent-2" }),
       invoker,
@@ -142,9 +151,11 @@ describe("app_action_call", () => {
     ]);
   });
 
-  it("refuses write and person-only actions too", async () => {
+  it("refuses write and person-only actions without an owner gate", async () => {
     const audit = new MemoryAudit();
-    const invoker = new FakeInvoker(new Map());
+    const invoker = new FakeInvoker(
+      new Map(["agent.createAgent", "vault.reveal", "app.openExternal"].map((id) => [channelOf(id), "null"])),
+    );
     for (const action of ["agent.createAgent", "vault.reveal", "app.openExternal"]) {
       const response = await run(call("app_action_call", { action }), invoker, audit);
       expect(response.success).toBe(false);
@@ -208,7 +219,7 @@ describe("app_action_search", () => {
     const body = JSON.parse(text(response));
     expect(body.total).toBe(886);
     expect(body.actions).toContainEqual(
-      expect.objectContaining({ id: "agent.listAgents", risk: "read", callable: true, scoped: true }),
+      expect.objectContaining({ id: "agent.listAgents", risk: "read", run: "now", scoped: true }),
     );
     expect(audit.entries).toEqual([expect.objectContaining({ tool: "app_action_search", outcome: "ok" })]);
   });
@@ -217,7 +228,7 @@ describe("app_action_search", () => {
     const response = await run(call("app_action_search", { limit: 1000 }), null, new MemoryAudit());
     const body = JSON.parse(text(response));
     expect(body.actions).toHaveLength(886);
-    expect(body.actions.every((action: { callable: boolean }) => action.callable === false)).toBe(true);
+    expect(body.actions.every((action: { run: string }) => action.run === "no")).toBe(true);
   });
 });
 
@@ -239,7 +250,7 @@ describe("audit log", () => {
     const path = join(folder, "logs", "app-actions-audit.jsonl");
     const audit = new JsonlAppActionAudit(path);
     await Effect.runPromise(
-      handleAppActionTool(call("app_action_call", { action: "agent.deleteAgent" }), "agent-1", {
+      handleAppActionTool(call("app_action_call", { action: "vault.reveal" }), "agent-1", {
         invoker: null,
         audit,
         redact: (value) => value,
@@ -260,5 +271,123 @@ describe("audit log", () => {
       ["app_action_call", "refused"],
       ["app_action_search", "ok"],
     ]);
+  });
+});
+
+class FakeGate implements AppActionApprovalGate {
+  readonly reasons: string[] = [];
+  readonly requestedByPerson: boolean;
+  readonly requestersAllowed: boolean;
+  readonly #decision: ToolApprovalDecision;
+  constructor(decision: ToolApprovalDecision, requestedByPerson = true, requestersAllowed = true) {
+    this.#decision = decision;
+    this.requestedByPerson = requestedByPerson;
+    this.requestersAllowed = requestersAllowed;
+  }
+  approve(reason: string) {
+    this.reasons.push(reason);
+    return Effect.succeed(this.#decision);
+  }
+}
+
+function runGated(params: DynamicToolCallParams, invoker: AppActionInvoker, audit: MemoryAudit, gate: FakeGate) {
+  return Effect.runPromise(handleAppActionTool(params, "agent-1", { invoker, audit, gate, redact: (value) => value }));
+}
+
+describe("owner approval for write and destructive actions", () => {
+  const write = () =>
+    call("app_action_call", { action: "agent.setSidebarPins", payload: { pins: ["a1"], apiKey: "sk-secret-123" } });
+
+  it("lists only real endpoints as person-only actions", () => {
+    for (const id of Object.keys(PERSON_ONLY_ACTIONS)) expect(findAppAction(id)?.risk).toBe("person-only");
+    expect(findAppAction("agent.respondToApproval")?.risk).toBe("person-only");
+    expect(findAppAction("servers.join")?.risk).toBe("person-only");
+    expect(findAppAction("agent.setSidebarPins")?.risk).toBe("write");
+  });
+
+  it("runs a write after the owner accepts, and logs each step", async () => {
+    const audit = new MemoryAudit();
+    const invoker = new FakeInvoker(new Map([[channelOf("agent.setSidebarPins"), '{"ok":true}']]));
+    const gate = new FakeGate("accept");
+    const response = await runGated(write(), invoker, audit, gate);
+    expect(response.success).toBe(true);
+    expect(invoker.calls).toHaveLength(1);
+    expect(gate.reasons).toHaveLength(1);
+    expect(gate.reasons[0]).toContain("agent.setSidebarPins");
+    expect(gate.reasons[0]).toContain('"apiKey":"[redacted]"');
+    expect(gate.reasons[0]).not.toContain("sk-secret-123");
+    expect(audit.entries.map((entry) => entry.outcome)).toEqual(["approval-requested", "approval-granted", "ok"]);
+  });
+
+  it("does not run when the owner denies", async () => {
+    const audit = new MemoryAudit();
+    const invoker = new FakeInvoker(new Map([[channelOf("agent.setSidebarPins"), "null"]]));
+    const response = await runGated(write(), invoker, audit, new FakeGate("decline"));
+    expect(text(response)).toContain("declined");
+    expect(invoker.calls).toEqual([]);
+    expect(audit.entries.map((entry) => entry.outcome)).toEqual(["approval-requested", "approval-denied"]);
+  });
+
+  it("does not run when nobody answers the card", async () => {
+    const audit = new MemoryAudit();
+    const invoker = new FakeInvoker(new Map([[channelOf("agent.setSidebarPins"), "null"]]));
+    const response = await runGated(write(), invoker, audit, new FakeGate("cancel"));
+    expect(text(response)).toContain("cancelled");
+    expect(invoker.calls).toEqual([]);
+    expect(audit.entries.map((entry) => entry.outcome)).toEqual(["approval-requested", "approval-cancelled"]);
+  });
+
+  it("refuses an automated, routine or channel turn without a card", async () => {
+    const audit = new MemoryAudit();
+    const invoker = new FakeInvoker(new Map([[channelOf("agent.deleteAgent"), "null"]]));
+    const gate = new FakeGate("accept", false);
+    const response = await runGated(
+      call("app_action_call", { action: "agent.deleteAgent", payload: "a2" }),
+      invoker,
+      audit,
+      gate,
+    );
+    expect(response.success).toBe(false);
+    expect(gate.reasons).toEqual([]);
+    expect(invoker.calls).toEqual([]);
+    expect(audit.entries.map((entry) => entry.outcome)).toEqual(["refused"]);
+  });
+
+  it("refuses a requester without manage access", async () => {
+    const audit = new MemoryAudit();
+    const invoker = new FakeInvoker(new Map([[channelOf("agent.setSidebarPins"), "null"]]));
+    const gate = new FakeGate("accept", true, false);
+    const response = await runGated(write(), invoker, audit, gate);
+    expect(response.success).toBe(false);
+    expect(gate.reasons).toEqual([]);
+    expect(audit.entries.map((entry) => entry.outcome)).toEqual(["refused"]);
+  });
+
+  it("never asks for a person-only action", async () => {
+    const audit = new MemoryAudit();
+    const invoker = new FakeInvoker(new Map([[channelOf("agent.respondToApproval"), "null"]]));
+    const gate = new FakeGate("accept");
+    const response = await runGated(
+      call("app_action_call", { action: "agent.respondToApproval" }),
+      invoker,
+      audit,
+      gate,
+    );
+    expect(response.success).toBe(false);
+    expect(gate.reasons).toEqual([]);
+    expect(invoker.calls).toEqual([]);
+    expect(audit.entries.map((entry) => [entry.risk, entry.outcome])).toEqual([["person-only", "refused"]]);
+  });
+
+  it("tells the agent which actions need approval", async () => {
+    const response = await runGated(
+      call("app_action_search", { query: "sidebar pins" }),
+      new FakeInvoker(new Map([[channelOf("agent.setSidebarPins"), "null"]])),
+      new MemoryAudit(),
+      new FakeGate("accept"),
+    );
+    expect(JSON.parse(text(response)).actions).toContainEqual(
+      expect.objectContaining({ id: "agent.setSidebarPins", run: "owner-approval" }),
+    );
   });
 });

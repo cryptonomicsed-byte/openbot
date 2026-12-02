@@ -8,12 +8,14 @@ import { Effect, Result } from "effect";
 import { z } from "zod";
 import type { DynamicToolCallParams } from "../protocol";
 import { APP_ACTION_SIGNATURES } from "./app-action-signatures.generated";
+import type { ToolApprovalDecision } from "./attention-registry";
 import { type OpenBotToolResponse, openBotToolFailure, openBotToolResult } from "./routine-tools";
+import type { ToolOperationFailed } from "./tool-operation";
 
 // One registry of every user-facing app action: the request endpoints of IPC_ENDPOINTS.
-// app_action_search lists them; app_action_call runs only the actions classified "read".
-// Write, destructive and person-only actions stay cataloged and refused until an approval
-// step exists for them (see docs/architecture/app-actions.md).
+// app_action_search lists them. app_action_call runs read actions at once, write and
+// destructive actions only after the owner approves a card in a person's own request, and
+// never person-only actions (see docs/architecture/app-actions.md).
 
 const logger = createOpenBotLogger("app-actions");
 
@@ -272,6 +274,32 @@ export const PERSON_ONLY_GROUPS: Readonly<Record<string, string>> = {
   attachmentImports: "Native file import.",
 };
 
+/** Groups whose changes only a person makes: other computers, paid servers, sharing, updates, whole-data moves. */
+const PERSON_ONLY_WRITE_GROUPS: Readonly<Record<string, string>> = {
+  servers: "Joined server connections and their members.",
+  hostedServers: "Paid hosted servers.",
+  localServers: "Local server processes.",
+  host: "Sharing this computer: invites, members, sessions, remote control.",
+  update: "Installs updates and restarts the app.",
+  maintenance: "Exports all data or diagnostics.",
+  instanceTransfer: "Moves all data between servers.",
+  agentImport: "Imports agents from files.",
+};
+
+/** Actions that answer approval cards or widen permissions: an agent must never do these, even with a card. */
+export const PERSON_ONLY_ACTIONS: Readonly<Record<string, string>> = {
+  "agent.respondToPrompt": "Answers a card meant for a person.",
+  "agent.respondToApproval": "Answers a card meant for a person.",
+  "agent.respondToMediaApproval": "Answers a card meant for a person.",
+  "agent.respondToCreditsHold": "Answers a card meant for a person.",
+  "agent.respondToBrowserSecret": "Answers a card meant for a person.",
+  "agent.respondToBrowserTakeover": "Answers a card meant for a person.",
+  "agent.setCreditsAskMuted": "Mutes credit cards.",
+  "hostAdmin.setAgentAccess": "Changes who can use agents.",
+  "mcpServers.setMcpAccess": "Changes MCP access.",
+  "agentAdmin.updateAgentAdminSettings": "Changes agent permissions.",
+};
+
 /** Joined-server reads: the payload names a remote server. Kept out until remote access has its own gate. */
 const JOINED_SERVER_ACTIONS: ReadonlySet<string> = new Set([
   "servers.getPresenceFor",
@@ -309,6 +337,8 @@ function classify(id: string, group: string, key: string): { risk: AppActionRisk
   const groupReason = PERSON_ONLY_GROUPS[group];
   if (groupReason) return { risk: "person-only", reason: groupReason };
   if (JOINED_SERVER_ACTIONS.has(id)) return { risk: "person-only", reason: "Reaches a joined server." };
+  const actionReason = PERSON_ONLY_ACTIONS[id] ?? PERSON_ONLY_WRITE_GROUPS[group];
+  if (actionReason) return { risk: "person-only", reason: actionReason };
   if (PERSON_ONLY_WORDS.test(key))
     return { risk: "person-only", reason: "Secrets, sign-in, payments, or a native window or picker." };
   if (DESTRUCTIVE_PREFIX.test(key)) return { risk: "destructive", reason: "Removes, resets or stops something." };
@@ -380,7 +410,17 @@ export interface AppActionAuditEntry {
   actionId: string | null;
   risk: AppActionRisk | null;
   args: string;
-  outcome: "ok" | "refused" | "error" | "not-found" | "not-callable" | "invalid";
+  outcome:
+    | "ok"
+    | "refused"
+    | "error"
+    | "not-found"
+    | "not-callable"
+    | "invalid"
+    | "approval-requested"
+    | "approval-granted"
+    | "approval-denied"
+    | "approval-cancelled";
   detail?: string;
   durationMs?: number;
 }
@@ -431,10 +471,10 @@ export const appActionCallToolSchema = z.strictObject({
 });
 
 export const APP_ACTION_SEARCH_DESCRIPTION =
-  "Search every OpenBot app action by words, group or risk (read, write, destructive, person-only). Gives ids, payload types, and if callable.";
+  "Search every OpenBot app action by words, group or risk (read, write, destructive, person-only). Gives ids, payload types, and run: now, owner-approval or no.";
 
 export const APP_ACTION_CALL_DESCRIPTION =
-  "Run one read app action on this computer's Local server. Other risks are refused; every call is logged. Prefer a dedicated tool; if refused, tell the user to use the app.";
+  "Run one app action on this computer's Local server. Read runs now; write and destructive run only in a person's request after the owner approves a card; person-only is refused. Every call is logged. Prefer a dedicated tool.";
 
 const RESULT_TEXT_LIMIT = 60_000;
 
@@ -444,11 +484,32 @@ function matches(action: AppAction, terms: readonly string[]): boolean {
   return terms.every((term) => haystack.includes(term));
 }
 
+/**
+ * The owner gate for write and destructive actions, as delete_agent has it. Without a gate
+ * (tests, or a router without approvals) these actions are refused.
+ */
+export interface AppActionApprovalGate {
+  /** A person's own message in their OpenBot chat or a thread they opened: not a routine, channel, teammate or remote turn. */
+  requestedByPerson: boolean;
+  /** Each person behind the turn can administer this server and has manage access to the agent (agent-access-store). */
+  requestersAllowed: boolean;
+  /** An owner-only card (attention.awaitToolApproval with ownerOnly: true). */
+  approve(reason: string): Effect.Effect<ToolApprovalDecision, ToolOperationFailed>;
+}
+
 export interface AppActionToolOptions {
   invoker: AppActionInvoker | null;
   audit: AppActionAudit | null;
   redact(text: string): string;
+  gate?: AppActionApprovalGate | null;
   now?: () => Date;
+}
+
+const APPROVAL_PAYLOAD_LIMIT = 300;
+
+export function approvalReason(action: AppAction, args: string): string {
+  const payload = args.length > APPROVAL_PAYLOAD_LIMIT ? `${args.slice(0, APPROVAL_PAYLOAD_LIMIT)}…` : args;
+  return `Run the ${action.risk} app action ${action.id} (${action.description}) on this computer with payload ${payload}`;
 }
 
 function auditBase(params: DynamicToolCallParams, agentId: string, now: () => Date) {
@@ -479,8 +540,16 @@ function validJson(text: string): boolean {
   }
 }
 
-function callableNow(action: AppAction, invoker: AppActionInvoker | null): boolean {
-  return action.risk === "read" && invoker !== null && invoker.callable(action.channel);
+function hasHandler(action: AppAction, invoker: AppActionInvoker | null): boolean {
+  return invoker?.callable(action.channel) ?? false;
+}
+
+type RunMode = "now" | "owner-approval" | "no";
+
+function runMode(action: AppAction, options: AppActionToolOptions): RunMode {
+  if (action.risk === "person-only" || !hasHandler(action, options.invoker)) return "no";
+  if (action.risk === "read") return "now";
+  return options.gate ? "owner-approval" : "no";
 }
 
 export const handleAppActionTool = Effect.fn("AppActionTool.handle")(function* (
@@ -529,7 +598,7 @@ export const handleAppActionTool = Effect.fn("AppActionTool.handle")(function* (
         id: action.id,
         description: action.description,
         risk: action.risk,
-        callable: callableNow(action, options.invoker),
+        run: runMode(action, options),
         payloadType: action.payloadType,
         resultType: action.resultType,
         ...(action.scoped ? { scoped: true } : {}),
@@ -564,33 +633,63 @@ export const handleAppActionTool = Effect.fn("AppActionTool.handle")(function* (
     });
     return openBotToolFailure(`No app action ${requested}. Find its id with app_action_search.`);
   }
-  if (action.risk !== "read") {
-    yield* writeAudit(options.audit, {
+  const audited = (outcome: AppActionAuditEntry["outcome"], detail?: string) =>
+    writeAudit(options.audit, {
       ...base,
       tool: "app_action_call",
       actionId: action.id,
       risk: action.risk,
       args,
-      outcome: "refused",
-      detail: action.reason,
+      outcome,
+      ...(detail === undefined ? {} : { detail }),
     });
+  if (action.risk === "person-only") {
+    yield* audited("refused", action.reason);
     return openBotToolFailure(
-      `${action.id} is a ${action.risk} action (${action.reason}) Only read actions can run from a tool now. Do not try it another way: tell the user to do it in the OpenBot app.`,
+      `${action.id} is person-only (${action.reason}) No tool can run it. Do not try it another way: tell the user to do it in the OpenBot app.`,
     );
   }
   const invoker = options.invoker;
-  if (!invoker || !callableNow(action, invoker)) {
-    yield* writeAudit(options.audit, {
-      ...base,
-      tool: "app_action_call",
-      actionId: action.id,
-      risk: action.risk,
-      args,
-      outcome: "not-callable",
-    });
+  if (!invoker || !hasHandler(action, invoker)) {
+    yield* audited("not-callable");
     return openBotToolFailure(
       `${action.id} is cataloged but cannot run from a tool: its handler needs an app window. Tell the user to open it in the app.`,
     );
+  }
+  if (action.risk !== "read") {
+    const gate = options.gate;
+    if (!gate) {
+      yield* audited("refused", "No owner approval path.");
+      return openBotToolFailure(
+        `${action.id} is a ${action.risk} action and needs the owner's approval, which is not available here.`,
+      );
+    }
+    if (!gate.requestedByPerson) {
+      yield* audited("refused", "Not a person's own request (routine, channel, teammate or remote turn).");
+      return openBotToolFailure(
+        `${action.id} is a ${action.risk} action. Only a person's own message in your OpenBot chat can run it, not a routine, channel, teammate or remote request. Do not retry in this turn.`,
+      );
+    }
+    if (!gate.requestersAllowed) {
+      yield* audited("refused", "A requester lacks server admin or manage access to this agent.");
+      return openBotToolFailure(
+        `${action.id} needs a requester who can administer this server and manage this agent. Do not retry.`,
+      );
+    }
+    yield* audited("approval-requested");
+    const decision = yield* gate.approve(approvalReason(action, args));
+    if (decision === "cancel") {
+      yield* audited("approval-cancelled");
+      return openBotToolResult({ status: "cancelled", next: `Nobody answered the card, so ${action.id} did not run.` });
+    }
+    if (decision !== "accept") {
+      yield* audited("approval-denied");
+      return openBotToolResult({
+        status: "declined",
+        next: `The owner selected Deny, so ${action.id} did not run. Do not run it another way, and do not ask again for this request.`,
+      });
+    }
+    yield* audited("approval-granted");
   }
   const wire = action.scoped ? { serverId: LOCAL_SERVER_ID, payload: payload ?? null } : payload;
   const started = Date.now();

@@ -2746,6 +2746,16 @@ export class OpenBotToolRouter {
         invoker: this.#appActions,
         audit: this.#appActionAudit,
         redact: (text) => this.#hooks.redactMcp(text),
+        gate: {
+          requestedByPerson: this.#requestedByPerson(senderAgentId, params.turnId, params.threadId),
+          requestersAllowed: this.#turnRequesters(senderAgentId, params.turnId).every(
+            (personId) =>
+              this.#personCanAdminister(personId) &&
+              agentAccessRank(this.#channels.hooks.personAgentLevel?.(personId, senderAgentId) ?? "manage") >=
+                agentAccessRank("manage"),
+          ),
+          approve: (reason) => this.#ownerApproval(client, request, params, senderAgentId, reason),
+        },
       });
 
     if (params.tool === "delete_agent")

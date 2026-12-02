@@ -39,14 +39,17 @@ Every call of either tool appends one JSON line to `<userData>/app-actions-audit
 argument summary, the outcome (`ok`, `refused`, `error`, `not-found`, `not-callable`, `invalid`) and
 the duration.
 
-## Before write and destructive actions can run
+## Write and destructive actions
 
-1. Gate in `handleAppActionTool`: require `requestedByPerson` (as `delete_agent` does), then
-   `attention.awaitToolApproval(..., { ownerOnly: true })` through `#ownerApproval` in the router.
-   One card names the action and its redacted payload.
-2. Check the caller's level in `agent-access-store.ts` for the target agent or channel.
-3. Review each write action, move it from the default class to an allow list, and give it a
-   card label. Keep `person-only` refused.
-4. Add the remote path (team API route and capability) only when joined servers need it.
-5. Raise the `check:agent-context` baseline once for these two tools (the ratchet counts their
-   schemas and descriptions).
+`app_action_call` runs them only when all of these hold, and logs each step
+(`approval-requested`, `approval-granted`, `approval-denied`, `approval-cancelled`):
+
+1. The turn is a person's own request (`requestedByPerson`, as `delete_agent`): not a routine,
+   channel, teammate, messaging-app or remote-member turn.
+2. Each person behind the turn can administer the server (`personCanAdminister`) and has `manage`
+   access to the agent (`personAgentLevel`, from `agent-access-store.ts`).
+3. The owner accepts an owner-only card (`attention.awaitToolApproval(..., { ownerOnly: true })`,
+   which also turns off approval automation). The card names the action and its redacted payload.
+
+`person-only` actions are always refused. They include answering approval cards, changing access,
+joined servers, sharing this computer, updates, and whole-data export or import.
