@@ -668,6 +668,14 @@ export function SettingsVoiceTab(props: SettingsVoiceTabProps) {
               )}
             </Show>
           </Show>
+          <SwitchField
+            data-settings-row="settings.voice.speech.agentVoice.title"
+            checked={speech().settings?.agentVoice ?? false}
+            disabled={!speech().settings}
+            onChange={(checked) => props.store.setAgentVoice(checked)}
+            label={t("settings.voice.speech.agentVoice.title")}
+            description={t("settings.voice.speech.agentVoice.description")}
+          />
         </ItemGroup>
       </SettingsSection>
 

@@ -76,8 +76,10 @@ import {
   setSideSplitShare,
   sideSplitShare,
 } from "./side-split-layout";
+import { createAgentVoiceConversation } from "./stores/agent-voice-conversation-store";
 import { type CodexLivePort, createCodexLiveConversation } from "./stores/codex-live-conversation-store";
 import { MAX_SIDE_SPLITS } from "./stores/panels-store";
+import { chosenVoiceKind } from "./stores/voice-kind";
 import type { VoiceConversationKind } from "./stores/voice-session-store";
 import { useVoiceTalkKey } from "./voice-talk-key";
 import { setVoiceTalkMode, useVoiceTalkMode } from "./voice-talk-mode";
@@ -126,12 +128,15 @@ function VoiceConversationPane(pill: VoicePillPresence) {
       (props.server?.kind !== "remote" || serverSupportsCapability(props.server, "live-voice-v1")) &&
       codexLiveAccess(props.agentStatus.providers) !== "signIn",
   );
-  const [kind, setKind] = createSignal<VoiceConversationKind | null>(running ?? (codex ? null : "transcribed"));
-  if (!running && codex)
+  const local = untrack(() => props.server?.kind !== "remote");
+  const [kind, setKind] = createSignal<VoiceConversationKind | null>(
+    running ?? (codex || local ? null : "transcribed"),
+  );
+  if (!running && (codex || local))
     void speechPort()
       .voice.getSpeechSettings()
       .then(
-        (settings) => setKind(settings.codexLive ? "codex-live" : "transcribed"),
+        (settings) => setKind(chosenVoiceKind(settings, { codex, local })),
         () => setKind("transcribed"),
       );
   return (
@@ -157,7 +162,9 @@ function VoiceConversation(paneProps: VoicePillPresence & { kind: VoiceConversat
   const conversation = controller.voiceSessions.open(agentId, kind, () =>
     kind === "codex-live"
       ? createCodexLiveConversation({ agentId, serverId, ...(port ? { port } : {}) })
-      : startVoiceConversation(agentId),
+      : kind === "agent-voice"
+        ? createAgentVoiceConversation({ agentId, serverId })
+        : startVoiceConversation(agentId),
   );
   const talkMode = useVoiceTalkMode();
   createEffect(talkMode, (mode) => conversation.setTalkMode(mode));

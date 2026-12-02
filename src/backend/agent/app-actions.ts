@@ -288,6 +288,10 @@ const PERSON_ONLY_WRITE_GROUPS: Readonly<Record<string, string>> = {
 
 /** Actions that answer approval cards or widen permissions: an agent must never do these, even with a card. */
 export const PERSON_ONLY_ACTIONS: Readonly<Record<string, string>> = {
+  "voice.startAgentVoice": "Opens a live microphone call.",
+  "voice.agentVoiceAudio": "Live microphone audio of a call.",
+  "voice.interruptAgentVoice": "Controls a live call.",
+  "voice.stopAgentVoice": "Controls a live call.",
   "agent.respondToPrompt": "Answers a card meant for a person.",
   "agent.respondToApproval": "Answers a card meant for a person.",
   "agent.respondToMediaApproval": "Answers a card meant for a person.",

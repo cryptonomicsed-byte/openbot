@@ -30,6 +30,8 @@ import {
   AGENT_DEFAULT_KEYS,
   type AgentDefaults,
   type AgentMemoryLimitPreference,
+  type AgentVoiceEvent,
+  type AgentVoiceSession,
   type AnalyticsPreference,
   type AppAppearancePreference,
   type AppBehaviorPreference,
@@ -662,6 +664,7 @@ export function decodeSpeechSettings(value: unknown): SpeechSettings {
     codexLive: requiredBoolean(settings, "codexLive"),
     codexLiveVoice,
     turnPauseMs,
+    ...(settings.agentVoice === true ? { agentVoice: true } : {}),
   };
 }
 
@@ -684,6 +687,40 @@ export function decodeVoiceLiveEvent(value: unknown): VoiceLiveEvent {
     text: requiredString(event, "text"),
     final: requiredBoolean(event, "final"),
   };
+}
+
+export function decodeAgentVoiceSession(value: unknown): AgentVoiceSession {
+  const session = decodeRecord(value, "agent voice session");
+  return { sessionId: requiredString(session, "sessionId"), voice: requiredString(session, "voice") };
+}
+
+export function decodeAgentVoiceEvent(value: unknown): AgentVoiceEvent {
+  const event = decodeRecord(value, "agent voice event");
+  const sessionId = requiredString(event, "sessionId");
+  switch (event.type) {
+    case "step": {
+      const { step } = event;
+      if (step !== "listening" && step !== "thinking" && step !== "speaking") break;
+      return { type: "step", sessionId, step };
+    }
+    case "transcript": {
+      const { role } = event;
+      if (role !== "user" && role !== "assistant") break;
+      return { type: "transcript", sessionId, role, text: requiredString(event, "text") };
+    }
+    case "audio": {
+      const { pcm, sampleRate } = event;
+      if (!(pcm instanceof Uint8Array) || pcm.byteLength % 2 !== 0 || !isNumber(sampleRate) || sampleRate <= 0) break;
+      return { type: "audio", sessionId, pcm, sampleRate };
+    }
+    case "flush":
+      return { type: "flush", sessionId };
+    case "error":
+      return { type: "error", sessionId, message: requiredString(event, "message") };
+    case "ended":
+      return { type: "ended", sessionId, error: nullableString(event, "error") };
+  }
+  throw new Error("Invalid agent voice event.");
 }
 
 export function decodeSpeechAudio(value: unknown): SpeechAudio {

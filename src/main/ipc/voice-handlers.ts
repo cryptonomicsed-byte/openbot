@@ -1,4 +1,5 @@
 import type {
+  AgentVoiceSession,
   DraftAttachment,
   SpeechAudio,
   SpeechModelStatus,
@@ -13,6 +14,7 @@ import type {
   VoiceStream,
   VoiceTranscriptionResult,
 } from "@openbot/contracts/ipc";
+import { IPC_ENDPOINTS, LOCAL_SERVER_ID } from "@openbot/contracts/ipc";
 import {
   decodeLiveVoiceSessionResponse,
   isLiveVoiceName,
@@ -23,9 +25,11 @@ import { sourceText } from "@openbot/i18n/source";
 import type { WebContents } from "electron";
 import type { AgentService } from "../../backend/agent-service";
 import { runCauseEffect } from "../../backend/effect-boundary";
+import type { AgentVoiceHost, AgentVoiceOwner } from "../agent-voice-host";
 import { liveVoiceOf } from "../live-voice-choice";
 import { acceptEmpty } from "../remote-host-decoding";
 import type { RemoteServerManager } from "../remote-server-manager";
+import { sendToRenderer } from "../renderer-ipc";
 import { voiceLiveEventFromWire } from "../team-api/route-live-voice";
 import type { VoiceServerService } from "../voice-server-service";
 import type { VoiceSpeechService } from "../voice-speech-service";
@@ -34,6 +38,9 @@ import { agentRequest } from "./agent-inputs";
 import { eventPayloadHandler, handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 import { routeToServer } from "./route-to-server";
 import {
+  parseAgentVoiceAudio,
+  parseAgentVoiceStart,
+  parseAgentVoiceStop,
   parseSpeechApiKey,
   parseSpeechInput,
   parseSpeechSettings,
@@ -57,9 +64,36 @@ export interface VoiceIpcDependencies {
   service: Pick<AgentService, "prepareVoiceRecording" | "startLiveVoice" | "stopLiveVoice">;
   remoteServers: Pick<RemoteServerManager, "request" | "supportsCapability" | "on">;
   forwardLiveEvent(event: VoiceLiveEvent): void;
+  agentVoice?: AgentVoiceHost | null;
 }
 
 const REMOTE_LIVE_START_TIMEOUT_MS = 60_000;
+
+function agentVoiceOwner(sender: WebContents): AgentVoiceOwner {
+  return {
+    id: sender.id,
+    send: (event) => {
+      sendToRenderer(
+        { isDestroyed: () => sender.isDestroyed(), webContents: sender },
+        IPC_ENDPOINTS.voice.agentVoiceEvent,
+        event,
+      );
+    },
+  };
+}
+
+const watchedAgentVoiceOwners = new WeakSet<WebContents>();
+
+function watchAgentVoiceOwner(sender: WebContents, host: AgentVoiceHost): void {
+  if (watchedAgentVoiceOwners.has(sender)) return;
+  watchedAgentVoiceOwners.add(sender);
+  const { id } = sender;
+  sender.once("destroyed", () => host.stopOwner(id));
+  sender.on("render-process-gone", () => host.stopOwner(id));
+  sender.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) host.stopOwner(id);
+  });
+}
 
 export function voiceIpcHandlers({
   voice,
@@ -68,6 +102,7 @@ export function voiceIpcHandlers({
   service,
   remoteServers,
   forwardLiveEvent,
+  agentVoice = null,
 }: VoiceIpcDependencies): Pick<IpcGroupHandlers, "voice"> {
   const liveSessions = new WeakMap<WebContents, Set<string>>();
   const remoteSessions = new Map<string, string>();
@@ -235,6 +270,30 @@ export function voiceIpcHandlers({
       stopLive: eventPayloadHandler(parseVoiceLiveStop, ({ sender }, { sessionId }): Promise<void> => {
         liveSessions.get(sender)?.delete(sessionId);
         return stopLive(sessionId);
+      }),
+      startAgentVoice: eventPayloadHandler(
+        agentRequest(parseAgentVoiceStart),
+        async ({ sender }, { serverId, payload: { agentId } }): Promise<AgentVoiceSession> => {
+          if (!agentVoice) throw new Error(sourceText("error.voice.agent.remote"));
+          if (serverId !== null && serverId !== LOCAL_SERVER_ID)
+            throw new Error(sourceText("error.voice.agent.remote"));
+          const session = await agentVoice.start(agentId, agentVoiceOwner(sender));
+          if (sender.isDestroyed()) {
+            agentVoice.stop(session.sessionId);
+            throw new Error(sourceText("error.voice.live.disconnected"));
+          }
+          watchAgentVoiceOwner(sender, agentVoice);
+          return session;
+        },
+      ),
+      agentVoiceAudio: eventPayloadHandler(parseAgentVoiceAudio, ({ sender }, input): void => {
+        agentVoice?.audio(input, sender.id);
+      }),
+      stopAgentVoice: eventPayloadHandler(parseAgentVoiceStop, ({ sender }, { sessionId }): void => {
+        agentVoice?.stop(sessionId, sender.id);
+      }),
+      interruptAgentVoice: eventPayloadHandler(parseAgentVoiceStop, ({ sender }, { sessionId }): void => {
+        agentVoice?.interrupt(sessionId, sender.id);
       }),
     },
   };

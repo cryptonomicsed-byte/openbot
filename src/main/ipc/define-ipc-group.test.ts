@@ -14,6 +14,9 @@ import { describe, expect, it, vi } from "vitest";
 import { agentRequest } from "./agent-inputs";
 import { eventPayloadHandler, handler, payloadHandler, registerIpcGroup } from "./define-ipc-group";
 import {
+  parseAgentVoiceAudio,
+  parseAgentVoiceStart,
+  parseAgentVoiceStop,
   parseSpeechApiKey,
   parseSpeechInput,
   parseSpeechSettings,
@@ -99,6 +102,13 @@ function registerVoice(
     setServer: payloadHandler(parseVoiceServerSave, () => null),
     startLive: payloadHandler(agentRequest(parseVoiceLiveStart), () => ({ sessionId: "live-1", sdp: "answer" })),
     stopLive: payloadHandler(parseVoiceLiveStop, () => undefined),
+    startAgentVoice: payloadHandler(agentRequest(parseAgentVoiceStart), () => ({
+      sessionId: "voice-1",
+      voice: "Colby",
+    })),
+    agentVoiceAudio: payloadHandler(parseAgentVoiceAudio, () => undefined),
+    stopAgentVoice: payloadHandler(parseAgentVoiceStop, () => undefined),
+    interruptAgentVoice: payloadHandler(parseAgentVoiceStop, () => undefined),
   });
 }
 

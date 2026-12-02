@@ -651,6 +651,11 @@ import type {
 } from "./ipc-terminal";
 import type { VaultImportResult, VaultSaveInput, VaultSecretRequest, VaultState, VaultTwoStepCodes } from "./ipc-vault";
 import type {
+  AgentVoiceAudio,
+  AgentVoiceEvent,
+  AgentVoiceSession,
+  AgentVoiceStart,
+  AgentVoiceStop,
   HostVoiceModel,
   HostVoiceModelChange,
   SpeechApiKeyInput,
@@ -945,6 +950,11 @@ export const IPC_ENDPOINTS = {
     startLive: scopedRequest<VoiceLiveStart, VoiceLiveSession>()("voice:start-live"),
     stopLive: request<VoiceLiveStop, void>()("voice:stop-live"),
     liveEvent: event<VoiceLiveEvent>()("voice:live-event"),
+    startAgentVoice: scopedRequest<AgentVoiceStart, AgentVoiceSession>()("voice:start-agent-voice"),
+    agentVoiceAudio: request<AgentVoiceAudio, void>()("voice:agent-voice-audio"),
+    stopAgentVoice: request<AgentVoiceStop, void>()("voice:stop-agent-voice"),
+    interruptAgentVoice: request<AgentVoiceStop, void>()("voice:interrupt-agent-voice"),
+    agentVoiceEvent: event<AgentVoiceEvent>()("voice:agent-voice-event"),
   },
   dynamicIsland: {
     getPreference: request<undefined, DynamicIslandPreference>()("dynamic-island:get-preference"),

@@ -1,4 +1,5 @@
 import {
+  type AgentVoiceEvent,
   cloudSpeechModel,
   DEFAULT_SPEECH_SETTINGS,
   DEFAULT_VOICE_SETTINGS,
@@ -78,6 +79,8 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
   let server: VoiceServerSettings | null = clone(options.voiceServer ?? null);
   const serverListeners = new Set<Listener<VoiceServerSettings | null>>();
   const liveListeners = new Set<Listener<VoiceLiveEvent>>();
+  const agentVoiceListeners = new Set<Listener<AgentVoiceEvent>>();
+  const agentVoiceSessions = new Set<string>();
   const liveAnswerers = new Map<string, RTCPeerConnection>();
   let xaiKeySaved = options.xaiKeySaved ?? false;
   const keySaved = (provider: SpeechKeyProvider) =>
@@ -299,6 +302,25 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
     onLiveEvent: (listener) => {
       liveListeners.add(listener);
       return () => liveListeners.delete(listener);
+    },
+    startAgentVoice: async () => {
+      const sessionId = crypto.randomUUID();
+      agentVoiceSessions.add(sessionId);
+      schedule(() => {
+        if (!agentVoiceSessions.has(sessionId)) return;
+        emit(agentVoiceListeners, { type: "step", sessionId, step: "listening" });
+      }, 100);
+      return { sessionId, voice: "Colby - Lively Guy" };
+    },
+    agentVoiceAudio: async () => {},
+    interruptAgentVoice: async () => {},
+    stopAgentVoice: async ({ sessionId }) => {
+      if (!agentVoiceSessions.delete(sessionId)) return;
+      emit(agentVoiceListeners, { type: "ended", sessionId, error: null });
+    },
+    onAgentVoiceEvent: (listener) => {
+      agentVoiceListeners.add(listener);
+      return () => agentVoiceListeners.delete(listener);
     },
   };
   return { voice };

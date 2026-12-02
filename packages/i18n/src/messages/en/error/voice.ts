@@ -46,6 +46,12 @@ export const messages = defineMessages("error.voice", {
   "error.voice.live.refused":
     "OpenAI refused to start live voice. Try again later, or turn off live voice in Settings to talk by voice.",
   "error.voice.live.off": "Codex live voice is off. Turn it on in Settings → Voice.",
+  "error.voice.agent.noKey":
+    "Agent voice needs a Cartesia API key named CARTESIA_API_KEY. Ask the agent to request it, or save it in the Vault with that name, then start the call again.",
+  "error.voice.agent.keyUnreadable":
+    "OpenBot could not read the saved Cartesia API key. Save it again, then start the call again.",
+  "error.voice.agent.remote": "Agent voice works only with agents on this computer.",
+  "error.voice.agent.ended": "The voice call ended.",
   "error.voice.server.routeOff": "The voice server is not set up for this. Check Settings → Voice.",
   "error.voice.server.keyRefused": "{host} refused the API key.",
   "error.voice.server.invalidAnswer": "{host} did not send an OpenAI-compatible answer.",

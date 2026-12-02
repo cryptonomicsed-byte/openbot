@@ -731,6 +731,9 @@ export const messages = defineMessages("settings", {
     "Voice conversations with any agent use OpenAI live voice with your Codex sign-in. Your voice, your requests and the agent's replies go to OpenAI.",
   "settings.voice.speech.codexLive.serverDescription":
     "Voice conversations with any agent use OpenAI live voice with the Codex sign-in of the server. Your voice, your requests and the agent's replies go to OpenAI.",
+  "settings.voice.speech.agentVoice.title": "Agent voice (Cartesia)",
+  "settings.voice.speech.agentVoice.description":
+    "Voice conversations use the agent's own model to answer and Cartesia to speak, sentence by sentence, and you can cut in at any time. Needs a saved CARTESIA_API_KEY. Your voice is transcribed with your dictation model; the reply text goes to Cartesia.",
   "settings.voice.speech.speed.title": "Speed",
   "settings.voice.speech.voice.title": "Voice",
   "settings.voice.speech.voice.female": "Female voice {number}",

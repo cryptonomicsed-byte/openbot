@@ -82,7 +82,7 @@ function text(response: { contentItems: Array<{ type: "inputText"; text: string 
 describe("app action registry", () => {
   it("catalogs every request endpoint of IPC_ENDPOINTS once", () => {
     const ids = requestIds();
-    expect(ids).toHaveLength(886);
+    expect(ids).toHaveLength(890);
     expect(APP_ACTIONS.map((action) => action.id)).toEqual(ids);
     expect(new Set(APP_ACTIONS.map((action) => action.channel)).size).toBe(ids.length);
   });
@@ -217,7 +217,7 @@ describe("app_action_search", () => {
     const invoker = new FakeInvoker(new Map([[findAppAction("agent.listAgents")?.channel ?? "", "[]"]]));
     const response = await run(call("app_action_search", { query: "list agents", risk: "read" }), invoker, audit);
     const body = JSON.parse(text(response));
-    expect(body.total).toBe(886);
+    expect(body.total).toBe(890);
     expect(body.actions).toContainEqual(
       expect.objectContaining({ id: "agent.listAgents", risk: "read", run: "now", scoped: true }),
     );
@@ -227,7 +227,7 @@ describe("app_action_search", () => {
   it("lists all actions with limit 1000", async () => {
     const response = await run(call("app_action_search", { limit: 1000 }), null, new MemoryAudit());
     const body = JSON.parse(text(response));
-    expect(body.actions).toHaveLength(886);
+    expect(body.actions).toHaveLength(890);
     expect(body.actions.every((action: { run: string }) => action.run === "no")).toBe(true);
   });
 });

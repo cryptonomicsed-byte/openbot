@@ -43,6 +43,7 @@ import { runCauseEffect } from "../backend/effect-boundary";
 import { LATEST_SCHEMA_VERSION, NewerDatabaseError } from "../backend/openbot-database-schema";
 import { perfTime } from "../backend/perf-probe-hooks";
 import { OWNER_NOTIFICATION_KEY } from "./agent-notification-level-store";
+import { AgentVoiceHost } from "./agent-voice-host";
 import { watchAppArchive } from "./app-archive-watch";
 import { readAppVariant, resolveAppIconPath, resolveLogoColorIconPath, resolveMenuBarIconPath } from "./app-icon";
 import { readSavedTransparentWindow } from "./appearance-service";
@@ -203,6 +204,7 @@ import type { TraceFile } from "./trace-file";
 import { setIpcCallObserver } from "./trusted-ipc";
 import { macShipItDirectory, shipItInstallInProgress } from "./update-install-guard";
 import { UPDATE_INSTALL_TIMEOUT_MS } from "./update-service";
+import { openCartesiaSocket } from "./voice-cartesia-socket";
 import { setInitialWindowGlass, setWindowAppearance } from "./window-appearance";
 import { placeWindowButtons } from "./window-buttons";
 import { configureWindowsGpu, windowsGpuRelaunchArguments } from "./windows-gpu-recovery";
@@ -943,6 +945,18 @@ function registerIpcHandlers({
       service,
       remoteServers,
       forwardLiveEvent: forwardVoiceLiveEvent,
+      agentVoice: new AgentVoiceHost({
+        service,
+        openSocket: openCartesiaSocket,
+        transcribe: async (wav) =>
+          (
+            await runCauseEffect(
+              voiceServer.dictates()
+                ? voiceServer.transcribe(wav, voice.getSettings().language)
+                : voice.transcribe(wav),
+            )
+          ).text,
+      }),
     }),
     ...accountIpcHandlers({ centralAuth, host, refreshServers: () => remoteServers.requestDirectoryRefresh() }),
     ...skillIpcHandlers({ skills, pluginCatalog, getMainWindow: getDialogParent, translate: language.translate }),

@@ -1,4 +1,8 @@
 import {
+  AGENT_VOICE_LIMITS,
+  type AgentVoiceAudio,
+  type AgentVoiceStart,
+  type AgentVoiceStop,
   isCodexLiveVoice,
   isDictationKeyProvider,
   isElevenLabsSpeechVoice,
@@ -139,7 +143,8 @@ export function parseSpeechSettings(input: unknown): SpeechSettings {
     !isSpeechSpeed(input.speed) ||
     typeof input.codexLive !== "boolean" ||
     !(input.codexLiveVoice === null || isCodexLiveVoice(input.codexLiveVoice)) ||
-    !isVoiceTurnPause(input.turnPauseMs)
+    !isVoiceTurnPause(input.turnPauseMs) ||
+    !(input.agentVoice === undefined || typeof input.agentVoice === "boolean")
   ) {
     throw new Error("Speech settings need a known model, voice, speed and pause.");
   }
@@ -153,7 +158,36 @@ export function parseSpeechSettings(input: unknown): SpeechSettings {
     codexLive: input.codexLive,
     codexLiveVoice: input.codexLiveVoice,
     turnPauseMs: input.turnPauseMs,
+    ...(input.agentVoice === true ? { agentVoice: true } : {}),
   };
+}
+
+export function parseAgentVoiceStart(input: unknown): AgentVoiceStart {
+  if (!isObject(input) || !isString(input.agentId) || !input.agentId) throw new Error("Agent voice needs an agent.");
+  return { agentId: input.agentId };
+}
+
+export function parseAgentVoiceStop(input: unknown): AgentVoiceStop {
+  if (!isObject(input) || !isString(input.sessionId) || !input.sessionId)
+    throw new Error("Agent voice needs a session.");
+  return { sessionId: input.sessionId };
+}
+
+export function parseAgentVoiceAudio(input: unknown): AgentVoiceAudio {
+  if (
+    !isObject(input) ||
+    !isString(input.sessionId) ||
+    !input.sessionId ||
+    !(input.pcm instanceof Uint8Array) ||
+    input.pcm.byteLength % 2 !== 0 ||
+    input.pcm.byteLength > AGENT_VOICE_LIMITS.maximumFrameBytes ||
+    typeof input.sampleRate !== "number" ||
+    !Number.isInteger(input.sampleRate) ||
+    input.sampleRate < AGENT_VOICE_LIMITS.minimumSampleRate ||
+    input.sampleRate > AGENT_VOICE_LIMITS.maximumSampleRate
+  )
+    throw new Error("Agent voice audio must be 16-bit mono PCM.");
+  return { sessionId: input.sessionId, pcm: input.pcm, sampleRate: input.sampleRate };
 }
 
 export function parseVoiceLiveStart(input: unknown): VoiceLiveStart {

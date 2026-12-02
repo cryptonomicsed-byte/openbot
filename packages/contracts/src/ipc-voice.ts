@@ -510,6 +510,8 @@ export interface SpeechSettings {
   codexLive: boolean;
   codexLiveVoice: CodexLiveVoice | null;
   turnPauseMs: VoiceTurnPause;
+  /** Talk with the agent itself: its own model reasons, Cartesia speaks. */
+  agentVoice?: boolean;
 }
 
 export const DEFAULT_SPEECH_SETTINGS: SpeechSettings = {
@@ -570,6 +572,42 @@ export interface VoiceLiveStop {
 export type VoiceLiveEvent =
   | { type: "transcript"; sessionId: string; role: "user" | "assistant"; text: string; final: boolean }
   | { type: "ended"; sessionId: string; error: string | null };
+
+export interface AgentVoiceStart {
+  agentId: string;
+}
+
+export interface AgentVoiceSession {
+  sessionId: string;
+  voice: string;
+}
+
+/** Mono 16-bit PCM from the microphone at `sampleRate`. */
+export interface AgentVoiceAudio {
+  sessionId: string;
+  pcm: Uint8Array;
+  sampleRate: number;
+}
+
+export interface AgentVoiceStop {
+  sessionId: string;
+}
+
+export type AgentVoiceStep = "listening" | "thinking" | "speaking";
+
+export type AgentVoiceEvent =
+  | { type: "step"; sessionId: string; step: AgentVoiceStep }
+  | { type: "transcript"; sessionId: string; role: "user" | "assistant"; text: string }
+  | { type: "audio"; sessionId: string; pcm: Uint8Array; sampleRate: number }
+  | { type: "flush"; sessionId: string }
+  | { type: "error"; sessionId: string; message: string }
+  | { type: "ended"; sessionId: string; error: string | null };
+
+export const AGENT_VOICE_LIMITS = {
+  maximumFrameBytes: 96_000,
+  minimumSampleRate: 8_000,
+  maximumSampleRate: 96_000,
+} as const;
 
 export const VOICE_LIVE_LIMITS = {
   maximumSdpLength: 65_536,
