@@ -1,0 +1,45 @@
+export const MIC_SAMPLE_RATE = 16_000;
+export const PLAYBACK_SAMPLE_RATE = 24_000;
+export const FRAME_MS = 20;
+
+export function pcm16ToFloat(pcm: Uint8Array): Float32Array {
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const out = new Float32Array(pcm.byteLength >> 1);
+  for (let index = 0; index < out.length; index++) out[index] = view.getInt16(index * 2, true) / 32768;
+  return out;
+}
+
+export function floatToPcm16(samples: Float32Array): Uint8Array {
+  const out = new Uint8Array(samples.length * 2);
+  const view = new DataView(out.buffer);
+  for (let index = 0; index < samples.length; index++) {
+    const clamped = Math.max(-1, Math.min(1, samples[index] ?? 0));
+    view.setInt16(index * 2, Math.round(clamped * 32767), true);
+  }
+  return out;
+}
+
+export function resample(samples: Float32Array, fromRate: number, toRate: number): Float32Array {
+  if (fromRate === toRate || samples.length === 0) return samples;
+  const ratio = fromRate / toRate;
+  const out = new Float32Array(Math.max(1, Math.round(samples.length / ratio)));
+  for (let index = 0; index < out.length; index++) {
+    const origin = index * ratio;
+    const low = Math.min(samples.length - 1, Math.floor(origin));
+    const high = Math.min(samples.length - 1, low + 1);
+    const fraction = origin - low;
+    out[index] = (samples[low] ?? 0) * (1 - fraction) + (samples[high] ?? 0) * fraction;
+  }
+  return out;
+}
+
+export function rms(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (const sample of samples) sum += sample * sample;
+  return Math.sqrt(sum / samples.length);
+}
+
+export function durationMs(sampleCount: number, sampleRate: number): number {
+  return (sampleCount / sampleRate) * 1000;
+}

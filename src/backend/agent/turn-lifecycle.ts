@@ -567,6 +567,10 @@ export class TurnLifecycle {
     return this.#stopNotes.get(threadId);
   }
 
+  noteVoiceTurn(agentId: string, threadId: string, text: string): void {
+    this.#stopNotes.set(threadId, { agentId, text });
+  }
+
   clearStopNote(threadId: string, sent: StopNote | undefined): void {
     if (sent !== undefined && this.#stopNotes.get(threadId) === sent) this.#stopNotes.delete(threadId);
   }
